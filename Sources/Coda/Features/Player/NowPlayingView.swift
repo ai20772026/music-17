@@ -180,6 +180,26 @@ struct NowPlayingView: View {
         }
     }
 
+    // CUSTOM: coda02-port — expose Coda-17 player actions through the existing iOS more menu.
+    private var showsPlaybackControlsInMoreMenu: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    private var additionalPlayerActionMenuItems: AnyView? {
+        #if os(iOS)
+        let items: [PlayerActionBarItem] = settings.enhancedFeaturesEnabled
+            ? settings.playerActionBarItems.filter { $0 != .mv || settings.mvFeatureEnabled }
+            : [.comments, .queue, .lyrics]
+        return AnyView(ForEach(items) { playerActionMenuItem($0) })
+        #else
+        nil
+        #endif
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -914,7 +934,11 @@ struct NowPlayingView: View {
             }
             Color.clear.frame(height: metrics.progressGap)
             controlLayer(animated: animated, offset: 165, showDelay: 0.05, hideDelay: 0.05) {
+                #if os(iOS)
+                nowPlayingTransportControls(width: width, height: metrics.transportHeight)
+                #else
                 PlayerTransportControls(width: width, height: metrics.transportHeight)
+                #endif
             }
             Color.clear.frame(height: metrics.transportGap)
             controlLayer(animated: animated, offset: 148, showDelay: 0.075, hideDelay: 0.025) {
@@ -979,7 +1003,9 @@ struct NowPlayingView: View {
                 movesMoreToDeviceRow: true,
                 showsMoreBesideFavorite: true,
                 metadataWidth: max(0, width - 72 - 12 - (player.currentTrack == nil ? 0 : 88 + 2 * Theme.Spacing.small)),
-                onAddToPlaylist: togglePlaylistPanel
+                onAddToPlaylist: togglePlaylistPanel,
+                showsPlaybackControls: showsPlaybackControlsInMoreMenu,
+                additionalMenuItems: additionalPlayerActionMenuItems
             )
             .frame(maxWidth: .infinity)
         }
@@ -1135,9 +1161,9 @@ struct NowPlayingView: View {
             // One controls tree remains in place for both content presentations.
             Group {
                 if showsFullControls {
-                    portraitPlaybackControls(width: width, allowsArtwork: true)
+                    portraitPlaybackControls(width: width)
                 } else {
-                    portraitUtilityBar(allowsArtwork: true)
+                    portraitUtilityBar()
                         .frame(width: portraitControlsWidth(availableWidth: width),
                                height: ControlMetrics(width: portraitControlsWidth(availableWidth: width)).utilityHeight)
                 }
@@ -1354,6 +1380,194 @@ struct NowPlayingView: View {
         player.currentTrack == nil ? 0 : 88 + 2 * Theme.Spacing.small
     }
 
+    // CUSTOM: coda02-port — keep the reference's three-button transport and move Coda-17 action-bar functions into More.
+    @ViewBuilder
+    private func playerActionMenuItem(_ item: PlayerActionBarItem) -> some View {
+        switch item {
+        case .chorus:
+            Menu {
+                ChorusQuickMenuItems(player: player)
+            } label: {
+                Label("高潮直达 / 速听", systemImage: "flame.fill")
+            }
+            Button {
+                ChorusLocatorService.shared.jumpToChorus(in: player)
+            } label: {
+                Label("跳到高潮", systemImage: "forward.end.fill")
+            }
+            .disabled(player.currentTrack == nil || player.duration <= 10)
+
+        case .folia:
+            Button(action: toggleFoliaDynamicLyrics) {
+                Label(settings.foliaKineticLyricsEnabled ? "关闭 Folia 动态歌词" : "开启 Folia 动态歌词",
+                      systemImage: "sparkles.tv")
+            }
+
+        case .driving:
+            Button(action: toggleDrivingMode) {
+                Label(isDrivingModeActive ? "关闭车载驾驶模式" : "开启车载驾驶模式",
+                      systemImage: "car.fill")
+            }
+
+        case .comments:
+            Button {
+                if let track = player.currentTrack, iPadComments?.trackID != track.id {
+                    iPadComments = SongCommentsStore(track: track)
+                }
+                iPadPanel = iPadPanel == .comments && playlistTrack == nil ? .lyrics : .comments
+                playlistTrack = nil
+            } label: {
+                Label("歌曲评论", systemImage: "text.bubble")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .queue:
+            Button(action: toggleQueuePanel) {
+                Label("待播清单", systemImage: "list.bullet")
+            }
+            .disabled(player.isFMMode)
+
+        case .lyrics:
+            Button {
+                portraitControlsCollapsed = false
+                playlistTrack = nil
+                showLyricsOnMobile = true
+                iPadPanel = .lyrics
+            } label: {
+                Label("显示歌词", systemImage: "quote.bubble")
+            }
+
+        case .audioStudio:
+            Button { activeActionSheet = .audioStudio } label: {
+                Label("专业音效 / EQ", systemImage: "slider.horizontal.3")
+            }
+
+        case .karaoke:
+            Button {
+                if let track = player.currentTrack { activeActionSheet = .karaoke(track) }
+            } label: {
+                Label("K 歌房", systemImage: "mic.fill")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .sleepTimer:
+            Button { activeActionSheet = .sleepTimer } label: {
+                Label("睡眠定时", systemImage: "moon.zzz.fill")
+            }
+
+        case .similarSongs:
+            Button {
+                if let track = player.currentTrack { activeActionSheet = .similarSongs(track) }
+            } label: {
+                Label("相似歌曲", systemImage: "sparkles")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .lyricShare:
+            Button {
+                guard let track = player.currentTrack,
+                      let lyrics = player.lyrics,
+                      !lyrics.lines.isEmpty else {
+                    ToastCenter.shared.show("当前歌曲暂无可分享的歌词")
+                    return
+                }
+                let anchor = min(max(0, player.lyricsCursor.activeIndex ?? 0), lyrics.lines.count - 1)
+                activeActionSheet = .lyricShare(LyricExcerpt(
+                    track: track,
+                    lines: lyrics.lines.map(\.text),
+                    anchor: anchor
+                ))
+            } label: {
+                Label("歌词分享卡片", systemImage: "square.and.arrow.up")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .playbackSpeed:
+            Menu {
+                ForEach([0.75, 0.85, 1.0, 1.1, 1.25, 1.5], id: \.self) { rate in
+                    Button {
+                        audioStudio.tuning.speed = rate
+                        let label = rate == 1.0 ? "1.0x 原速" : String(format: "%.2gx", rate)
+                        ToastCenter.shared.show("播放速度已调整为 \(label)")
+                    } label: {
+                        HStack {
+                            Text(rate == 1.0 ? "1.0x 原速" : String(format: "%.2gx", rate))
+                            if abs(audioStudio.tuning.speed - rate) < 0.015 {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label("倍速调节", systemImage: "gauge.with.dots.needle.67percent")
+            }
+
+        case .abLoop:
+            Button(action: cycleABLoop) {
+                Label("A-B 片段循环", systemImage: "repeat.1.circle")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .download:
+            Button {
+                guard let track = player.currentTrack else { return }
+                let quality = settings.preferredDownloadQuality.rawValue
+                Task {
+                    await downloads.enqueue(track: track, quality: quality, allowsMetered: true)
+                }
+                ToastCenter.shared.show("已开始下载《\(track.name)》")
+            } label: {
+                Label("一键下载", systemImage: "arrow.down.circle")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .addToPlaylist:
+            Button(action: togglePlaylistPanel) {
+                Label("收藏到歌单", systemImage: "text.badge.plus")
+            }
+            .disabled(player.currentTrack == nil)
+
+        case .mv:
+            Button { handleMVPrimaryTap(isPortrait: true) } label: {
+                Label("播放 MV", systemImage: "film")
+            }
+            .disabled(player.currentTrack == nil || !settings.mvFeatureEnabled)
+        }
+    }
+
+    private func toggleQueuePanel() {
+        iPadPanel = iPadPanel == .queue && playlistTrack == nil ? .lyrics : .queue
+        playlistTrack = nil
+    }
+
+    @ViewBuilder
+    private func nowPlayingTransportControls(width: CGFloat, height: CGFloat = 64,
+                                             maxGlyphScale: CGFloat = 1) -> some View {
+        #if os(iOS)
+        let glyphScale = min(maxGlyphScale, width / 280)
+        HStack(spacing: 0) {
+            PlayerTransportButton(
+                icon: "backward.fill", label: "上一首", size: 28 * glyphScale,
+                width: width / 3, height: height,
+                disabled: player.isFMMode || !player.canGoPrevious,
+                action: player.previous
+            )
+            PlayerPlayPauseButton(
+                isPlaying: player.isPlaying, isLoading: player.showsPlaybackLoading,
+                size: 40 * glyphScale, width: width / 3, height: height,
+                action: player.togglePlayPause
+            )
+            .accessibilityIdentifier("iPadPlayPauseButton")
+            PlayerTransportButton(
+                icon: "forward.fill", label: "下一首", size: 28 * glyphScale,
+                width: width / 3, height: height, action: player.next
+            )
+        }
+        #else
+        PlayerTransportControls(width: width, height: height, maxGlyphScale: maxGlyphScale)
+        #endif
+    }
+
     private var usesPortraitLyricsInterface: Bool {
         iPadPanel == .lyrics && playlistTrack == nil && player.lyrics?.isEmpty == false
     }
@@ -1363,11 +1577,11 @@ struct NowPlayingView: View {
             ? max(0, availableWidth) : max(0, min(availableWidth - 16, 420))
     }
 
-    private func portraitPlaybackControls(width: CGFloat, allowsArtwork: Bool,
+    private func portraitPlaybackControls(width: CGFloat,
                                           metrics: ControlMetrics? = nil) -> some View {
         let controlsWidth = portraitControlsWidth(availableWidth: width)
         return playbackControls(width: controlsWidth, animated: true, metrics: metrics) {
-            portraitUtilityBar(allowsArtwork: allowsArtwork)
+            portraitUtilityBar()
         }
         .background {
             Color.clear.contentShape(Rectangle()).onTapGesture {}
@@ -1444,32 +1658,38 @@ struct NowPlayingView: View {
         }
     }
 
-    private func portraitUtilityBar(allowsArtwork: Bool) -> some View {
-        let items: [PlayerActionBarItem] = settings.enhancedFeaturesEnabled
-            ? settings.playerActionBarItems.filter { $0 != .mv || settings.mvFeatureEnabled }
-            : [.comments, .queue, .lyrics]
-        return HStack(spacing: 0) {
-            CurrentPlaybackDeviceButton()
-                .layoutPriority(-1)
-            Spacer(minLength: 6)
-            if items.count > 6 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.small) {
-                        ForEach(items) { item in
-                            customActionBarButton(item, allowsArtwork: allowsArtwork, singleColumn: true, isPortrait: true)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+    private var playbackModeControl: some View {
+        PlayerTransportButton(
+            icon: player.isFMMode ? "trash" : player.playbackMode.symbolName,
+            label: player.isFMMode ? "不喜欢" : "播放模式",
+            size: 17, width: 44, height: 44,
+            active: !player.isFMMode && player.playbackMode.isHighlighted
+        ) {
+            if player.isFMMode {
+                player.fmTrash()
             } else {
-                HStack(spacing: Theme.Spacing.small) {
-                    ForEach(items) { item in
-                        customActionBarButton(item, allowsArtwork: allowsArtwork, singleColumn: true, isPortrait: true)
-                    }
-                }
-                .fixedSize(horizontal: true, vertical: false)
+                player.cyclePlaybackModeForExternalControl()
             }
         }
+    }
+
+    private var queuePanelButton: some View {
+        iPadPanelButton("list.bullet", label: "待播清单",
+                        selected: iPadPanel == .queue && playlistTrack == nil) {
+            toggleQueuePanel()
+        }
+        .disabled(player.isFMMode)
+        .accessibilityIdentifier("nowPlayingQueueButton")
+    }
+
+    // CUSTOM: coda02-port — keep only playback mode and queue in the utility row; extra actions remain in More.
+    private func portraitUtilityBar() -> some View {
+        HStack {
+            playbackModeControl
+            Spacer(minLength: Theme.Spacing.small)
+            queuePanelButton
+        }
+        .frame(height: 44)
     }
 
     #endif
@@ -1625,7 +1845,9 @@ struct NowPlayingView: View {
                         movesMoreToDeviceRow: true,
                         showsMoreBesideFavorite: true,
                         metadataWidth: max(0, controlWidth - compactCoverSize - 12 - portraitMetadataActionsWidth),
-                        onAddToPlaylist: togglePlaylistPanel
+                        onAddToPlaylist: togglePlaylistPanel,
+                        showsPlaybackControls: showsPlaybackControlsInMoreMenu,
+                        additionalMenuItems: additionalPlayerActionMenuItems
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -1640,11 +1862,11 @@ struct NowPlayingView: View {
                         trackHeight: trackHeight
                     )
                     Color.clear.frame(height: sectionGap)
-                    PlayerTransportControls(width: controlWidth, height: transportHeight)
+                    nowPlayingTransportControls(width: controlWidth, height: transportHeight)
                     Color.clear.frame(height: sectionGap)
                     volumeControl(rowHeight: volumeHeight, trackHeight: trackHeight)
                     Color.clear.frame(height: max(4, sectionGap * 0.6))
-                    portraitUtilityBar(allowsArtwork: false)
+                    portraitUtilityBar()
                         .frame(width: controlWidth, height: utilityHeight)
                 }
                 .frame(width: controlWidth)
@@ -2211,14 +2433,21 @@ struct NowPlayingView: View {
                                        showsMoreBesideFavorite: true,
                                        metadataScale: plan.scale * iPadMetadataHeight
                                            / NowPlayingSplitColumnPlan.baseMetadataHeight,
-                                       onAddToPlaylist: onAddToPlaylist)
+                                       onAddToPlaylist: onAddToPlaylist,
+                                       showsPlaybackControls: showsPlaybackControlsInMoreMenu,
+                                       additionalMenuItems: additionalPlayerActionMenuItems)
                     .frame(height: plan.metadataHeight)
                     .padding(.bottom, plan.metadataGap)
                 NowPlayingScrubber(showsRemainingTime: true, rowHeight: plan.progressHeight,
                                    trackHeight: trackHeight)
                     .padding(.bottom, plan.progressGap)
+                #if os(iOS)
+                nowPlayingTransportControls(width: controlsWidth, height: plan.transportHeight,
+                                            maxGlyphScale: plan.scale)
+                #else
                 PlayerTransportControls(width: controlsWidth, height: plan.transportHeight,
                                         maxGlyphScale: plan.scale)
+                #endif
                 if plan.showsVolume {
                     volumeControl(rowHeight: plan.volumeHeight, trackHeight: trackHeight)
                         .padding(.top, plan.transportGap)
@@ -2231,7 +2460,12 @@ struct NowPlayingView: View {
                 CurrentPlaybackDeviceButton()
                     .layoutPriority(-1)
                 Spacer(minLength: 0)
+                #if os(iOS)
+                playbackModeControl
+                queuePanelButton
+                #else
                 playbackPanelButtons()
+                #endif
             }
             .frame(width: controlsWidth, height: 44)
             .accessibilityElement(children: .contain)
@@ -2296,17 +2530,28 @@ struct NowPlayingView: View {
                 NowPlayingTrackInfoRow(onOpenDestination: openTrackDestination,
                                        largeMetadata: true, usesPortraitHeaderSizing: true,
                                        movesMoreToDeviceRow: true, showsMoreBesideFavorite: true,
-                                       onAddToPlaylist: togglePlaylistPanel)
+                                       onAddToPlaylist: togglePlaylistPanel,
+                                       showsPlaybackControls: showsPlaybackControlsInMoreMenu,
+                                       additionalMenuItems: additionalPlayerActionMenuItems)
             }
             NowPlayingScrubber(showsRemainingTime: true, rowHeight: metrics.progressHeight,
                                trackHeight: metrics.trackHeight)
                 .frame(width: width)
+            #if os(iOS)
+            nowPlayingTransportControls(width: width)
+            #else
             PlayerTransportControls(width: width)
+            #endif
             volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
             HStack {
                 CurrentPlaybackDeviceButton(showsName: false)
                 Spacer()
+                #if os(iOS)
+                playbackModeControl
+                queuePanelButton
+                #else
                 playbackPanelButtons(singleColumn: true)
+                #endif
             }
         }
         .frame(width: width)
@@ -2714,6 +2959,9 @@ private struct NowPlayingTrackInfoRow: View {
     /// Split player: metadata text follows the cover scale (Dynamic Type included).
     var metadataScale: CGFloat? = nil
     var onAddToPlaylist: (() -> Void)? = nil
+    // CUSTOM: coda02-port — pass the iOS transport and action list into the existing three-dot menu.
+    var showsPlaybackControls = false
+    var additionalMenuItems: AnyView? = nil
 
     private var titleFont: Font {
         if let metadataScale { return .system(size: 17 * metadataScale, weight: .semibold) }
@@ -2735,7 +2983,12 @@ private struct NowPlayingTrackInfoRow: View {
                     HStack {
                         favoriteButton(for: track)
                         Spacer()
-                        NowPlayingTrackMoreMenu(track: track, onOpenDestination: onOpenDestination)
+                        NowPlayingTrackMoreMenu(
+                            track: track,
+                            showsPlaybackControls: showsPlaybackControls,
+                            additionalMenuItems: additionalMenuItems,
+                            onOpenDestination: onOpenDestination
+                        )
                     }
                 }
             } else {
@@ -2748,7 +3001,12 @@ private struct NowPlayingTrackInfoRow: View {
                     if let track = player.currentTrack {
                         favoriteButton(for: track)
                         if !movesMoreToDeviceRow || showsMoreBesideFavorite {
-                            NowPlayingTrackMoreMenu(track: track, onOpenDestination: onOpenDestination)
+                            NowPlayingTrackMoreMenu(
+                                track: track,
+                                showsPlaybackControls: showsPlaybackControls,
+                                additionalMenuItems: additionalMenuItems,
+                                onOpenDestination: onOpenDestination
+                            )
                         }
                     }
                 }
@@ -2863,6 +3121,7 @@ struct NowPlayingTrackMoreMenu: View {
     var usesPortraitStyle = true
     var compactButtonSize: CGFloat? = nil
     var onAddToPlaylist: (() -> Void)? = nil
+    var additionalMenuItems: AnyView? = nil
     var onOpenDestination: ((Destination) -> Void)? = nil
     @EnvironmentObject private var account: AccountStore
     @ObservedObject private var mode = AggregateMode.shared
@@ -3036,6 +3295,13 @@ struct NowPlayingTrackMoreMenu: View {
                 if showsPlaybackControls {
                     Section("播放控制") {
                         playbackControls
+                    }
+                    .listRowBackground(Color.white.opacity(0.06))
+                }
+
+                if let additionalMenuItems {
+                    Section("播放器快捷功能") {
+                        additionalMenuItems
                     }
                     .listRowBackground(Color.white.opacity(0.06))
                 }
@@ -3300,6 +3566,10 @@ struct NowPlayingTrackMoreMenu: View {
         #endif
         Divider()
         studioMenuItems
+        if let additionalMenuItems {
+            Divider()
+            additionalMenuItems
+        }
         #if os(iOS)
         // CUSTOM: coda02-port — add local favorites without changing platform-account favorite behavior.
         Divider()
@@ -3353,6 +3623,10 @@ struct NowPlayingTrackMoreMenu: View {
 
         Divider()
         LyricsSourceMenu()
+        if let additionalMenuItems {
+            Divider()
+            additionalMenuItems
+        }
         if showsLyricsAdjustment {
             lyricsTimingControls
         }

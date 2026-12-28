@@ -116,7 +116,21 @@ struct AggregateHomeView: View {
         mode.browsingProviders.map { "\($0.rawValue):\(mode.likedIDs(of: $0).isEmpty)" }.joined(separator: "|")
     }
 
+    // CUSTOM: coda02-port — iOS recommendation root uses provider cards while retaining Coda-17 catalog services and routes.
     var body: some View {
+        #if os(iOS)
+        IOSAggregateRecommendationPage(model: model)
+            .appTabRootNavigationTitle(String(localized: "推荐"))
+            .task(id: likedKey) {
+                for home in model.homes { await home.loadSuggestions(force: false) }
+            }
+            .onChange(of: mode.browsingProviders) { _ in model.sync() }
+            .panelRefresh(key: "aggregate-home:\(providerKey)") { force in
+                async let library: Void = mode.refresh(force: force)
+                await model.load(force: force)
+                await library
+            }
+        #else
         let slots = model.featureSlots
         let featured = Set(slots.compactMap { $0.feature?.playlistID })
         ScenePreservingScrollView {
@@ -172,6 +186,7 @@ struct AggregateHomeView: View {
             await model.load(force: force)
             await library
         }
+        #endif
     }
 
     private var emptyPage: some View {

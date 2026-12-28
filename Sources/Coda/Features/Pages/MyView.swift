@@ -137,9 +137,9 @@ struct MyView: View {
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "pencil")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
             }
             .padding(Theme.Spacing.component)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,11 +181,13 @@ struct MyView: View {
             }
         }
         .padding(Theme.Spacing.component)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        // CUSTOM: coda02-port — use the reference's light account card surface.
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
     }
 
     private var libraryActions: some View {
-        actionGroup("音乐库") {
+        // CUSTOM: coda02-port — keep the actions in Coda-02's single unheaded card.
+        VStack(spacing: 0) {
             actionRow("本地收藏", icon: "bookmark", destination: .localFavorites)
             actionRow("本地收藏专辑", icon: "square.stack", destination: .localAlbumFavorites)
             actionRow("下载", icon: "arrow.down.circle", destination: .downloaded)
@@ -226,6 +228,8 @@ struct MyView: View {
             }
             .buttonStyle(.plain)
         }
+        .padding(.horizontal, Theme.Spacing.component)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
     }
 
     private var favoritesExportText: String {
@@ -311,19 +315,6 @@ struct MyView: View {
         }
     }
     #endif
-
-    private func actionGroup<Content: View>(
-        _ title: LocalizedStringKey,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-            Text(title)
-                .font(Theme.Typography.sectionTitle)
-            VStack(spacing: 0, content: content)
-                .padding(.horizontal, Theme.Spacing.component)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
-        }
-    }
 
     private func actionRow(_ title: LocalizedStringKey, icon: String, destination: Destination) -> some View {
         NavigationLink(value: destination) {

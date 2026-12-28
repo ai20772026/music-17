@@ -1133,8 +1133,11 @@ public struct IOSMainWindow: View {
         if UIDevice.current.userInterfaceIdiom == .pad {
             if #available(iOS 26.0, *) {
                 NativeIPadRoot(path: $iPadPath)
+                    // CUSTOM: coda02-port — share the tab-stack background with all iPad destinations.
+                    .coda02FlowingPageBackground()
             } else {
                 LegacyIPadRoot(path: $iPadPath)
+                    .coda02FlowingPageBackground()
             }
         } else {
             tabInterface

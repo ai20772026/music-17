@@ -244,21 +244,74 @@ struct TabBarItemLabel: View {
 /// The sliding indicator — a bar-height capsule with Telegram's faint tint.
 struct TabSelectionPill: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         Capsule(style: .continuous)
-            .fill(colorScheme == .dark
-                  ? Color.white.opacity(0.10)
-                  : Color.black.opacity(0.075))
+            .fill(reduceTransparency
+                  ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.06))
+                  : Color.clear)
+            .background {
+                if !reduceTransparency {
+                    Capsule(style: .continuous).fill(.ultraThinMaterial)
+                }
+            }
+            // CUSTOM: coda02-port — match Coda-02's outlined liquid-glass selection lens.
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(.white.opacity(colorScheme == .dark ? 0.18 : 0.42), lineWidth: 0.7)
+            }
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.12 : 0.06), radius: 4, y: 1)
+            .allowsHitTesting(false)
     }
 }
 
 /// Shared floating glass material for the tab capsule.
 struct LegacyTabSurface: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(iOS)
+        content.modifier(Coda02TabSurface(shape: Capsule()))
+        #else
         content.modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
+        #endif
     }
 }
+
+#if os(iOS)
+private struct Coda02TabSurface<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        content
+            .background {
+                if reduceTransparency {
+                    shape.fill(dark ? Color.black : Color.white).opacity(0.88)
+                } else {
+                    shape.fill(.ultraThinMaterial).opacity(0.62)
+                }
+            }
+            .overlay {
+                shape.fill(LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(dark ? 0.10 : 0.22), location: 0),
+                        .init(color: .white.opacity(dark ? 0.035 : 0.08), location: 0.48),
+                        .init(color: .black.opacity(dark ? 0.045 : 0.015), location: 1)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ))
+                .opacity(0.28)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .clipShape(shape)
+            .shadow(color: .black.opacity(dark ? 0.16 : 0.07), radius: 8, y: 3)
+    }
+}
+#endif
 
 /// Renders mini-player content inside either a system-owned tab accessory or
 /// the material-backed compatibility overlay used before iOS 26.

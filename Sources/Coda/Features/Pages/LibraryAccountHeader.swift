@@ -51,6 +51,7 @@ struct LibraryAccountHeader: View {
     /// The labeled rows' natural widths, read off `shortcutRulers`.
     @State private var fullRowWidth: CGFloat = .infinity
     @State private var mainRowWidth: CGFloat = .infinity
+    @State private var selectedProvider: MusicProvider?
 
     /// The avatar's side, which is also the right column's height: the platform
     /// line sits on the avatar's top edge and the shortcuts on its bottom edge.
@@ -60,9 +61,20 @@ struct LibraryAccountHeader: View {
 
     private var isWide: Bool { width >= Self.wideWidth }
 
+    private var currentEntry: Entry? {
+        entries.first { $0.provider == selectedProvider } ?? entries.first
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Spacing.component) {
+            #if os(iOS)
+            // CUSTOM: coda02-port — the reference header cycles the selected account by tap or horizontal swipe.
+            LibraryAvatarFlow(entries: entries, current: currentEntry?.provider, side: Self.height) {
+                selectedProvider = $0
+            }
+            #else
             LibraryAvatarStack(entries: entries, side: Self.height, fansOut: isWide)
+            #endif
             VStack(alignment: .leading, spacing: 0) {
                 platformLine
                 Spacer(minLength: 2)
@@ -78,6 +90,18 @@ struct LibraryAccountHeader: View {
 
     @ViewBuilder
     private var platformLine: some View {
+        #if os(iOS)
+        let provider = currentEntry?.provider ?? MusicProviderContext.shared.current
+        HStack(spacing: 6) {
+            PlatformMark(provider: provider, size: 16)
+            Text(provider.name)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+        }
+        .frame(height: 16)
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+        #else
         Group {
             if entries.count > 1 {
                 HStack(spacing: 6) {
@@ -107,10 +131,31 @@ struct LibraryAccountHeader: View {
         }
         .frame(height: 16)
         .foregroundStyle(.secondary)
+        #endif
     }
 
     @ViewBuilder
     private var nameLine: some View {
+        #if os(iOS)
+        if let currentEntry {
+            Text(currentEntry.nickname)
+                .font(.system(size: 22, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .truncationMode(.tail)
+                .id(currentEntry.provider)
+                .transition(.opacity)
+        } else {
+            Button(action: onLogin) {
+                Text("登录 Coda")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .buttonStyle(.plain)
+        }
+        #else
         if let first = entries.first {
             Text(first.nickname)
                 .font(.system(size: 22, weight: .bold))
@@ -127,6 +172,7 @@ struct LibraryAccountHeader: View {
             }
             .buttonStyle(.plain)
         }
+        #endif
     }
 
     /// The widest row that fits: every shortcut labeled, then the three main ones
@@ -309,6 +355,87 @@ extension View {
     }
 }
 
+#if os(iOS)
+// CUSTOM: coda02-port — independently selectable account avatars for the Coda-02 library header.
+private struct LibraryAvatarFlow: View {
+    typealias Entry = LibraryAccountEntry
+
+    let entries: [Entry]
+    let current: MusicProvider?
+    let side: CGFloat
+    let select: (MusicProvider) -> Void
+
+    private let step: CGFloat = 14
+    private let maxBehind = 2
+    private var index: Int { entries.firstIndex { $0.provider == current } ?? 0 }
+
+    var body: some View {
+        let behind = min(max(entries.count - 1, 0), maxBehind)
+        ZStack(alignment: .leading) {
+            if entries.isEmpty {
+                placeholder
+                    .frame(width: side, height: side)
+                    .clipShape(Circle())
+            }
+            ForEach(Array(entries.enumerated()), id: \.element.id) { offset, entry in
+                let depth = (offset - index + entries.count) % entries.count
+                if depth <= behind {
+                    avatar(entry)
+                        .frame(width: side, height: side)
+                        .clipShape(Circle())
+                        .overlay(Circle().strokeBorder(.background, lineWidth: depth == 0 ? 0 : 2))
+                        .scaleEffect(1 - CGFloat(depth) * 0.12, anchor: .trailing)
+                        .offset(x: CGFloat(depth) * step)
+                        .opacity(depth == 0 ? 1 : 0.75 - Double(depth) * 0.15)
+                        .zIndex(Double(entries.count - depth))
+                }
+            }
+        }
+        .frame(width: side + CGFloat(behind) * step, height: side, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { advance(by: 1) }
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    advance(by: value.translation.width < 0 ? 1 : -1)
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entries.isEmpty ? String(localized: "未登录") : entries[index].nickname)
+        .accessibilityValue(entries.isEmpty ? "" : entries[index].provider.name)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: advance(by: 1)
+            case .decrement: advance(by: -1)
+            @unknown default: break
+            }
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: current)
+    }
+
+    private func advance(by delta: Int) {
+        guard !entries.isEmpty else { return }
+        let next = (index + delta + entries.count) % entries.count
+        select(entries[next].provider)
+    }
+
+    @ViewBuilder
+    private func avatar(_ entry: Entry) -> some View {
+        CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) { placeholder }
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            Rectangle().fill(.quaternary)
+            Image(systemName: "person.fill")
+                .font(.system(size: side * 0.4))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+#endif
+
 /// Every signed-in account's avatar, the first one in front. Wide, they all sit
 /// side by side; narrow, at most two peek out from behind the first. Shown only:
 /// the stack takes no taps.
@@ -330,6 +457,7 @@ private struct LibraryAvatarStack: View {
                     .frame(width: side, height: side)
                     .clipShape(Circle())
             }
+
             ForEach(Array(entries.prefix(behind + 1).enumerated()), id: \.element.id) { depth, entry in
                 avatar(entry)
                     .frame(width: side, height: side)

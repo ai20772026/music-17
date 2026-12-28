@@ -325,6 +325,7 @@ final class SearchSession: ObservableObject {
     }
 }
 
+// CUSTOM: coda02-port — search chips and empty-query history follow Coda-02; SearchSession remains the Coda-17 data and routing layer.
 struct SearchView: View {
     private var phoneLayout = PhonePageLayout()
     @StateObject private var session: SearchSession
@@ -541,9 +542,8 @@ struct SearchView: View {
                         .aboveHorizontalScroller()
                 }
                 #endif
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, historyEnabled, !history.entries.isEmpty {
-                    searchHistorySection
-                }
+                if !mode.searchProviders.isEmpty { scopePicker }
+                SearchTabPicker(model: searchModel, selectedColor: searchAccentColor, tabs: searchableSearchTabs)
                 if suggestionsEnabled, MusicProviderContext.shared.current.supports(.searchSuggestions) {
                     keywordChips
                         .accessibilityElement(children: .contain)
@@ -552,9 +552,8 @@ struct SearchView: View {
                         .accessibilityHidden(searchKeywords.isEmpty)
                 }
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-                    let aggregating = !mode.searchProviders.isEmpty
+                    let aggregating = !mode.searchProviders.isEmpty || session.scope != .all
                     let model = session.model(aggregating: aggregating)
-                    if aggregating { scopePicker } else { SearchTabPicker(model: model) }
                     SearchResultsView(model: model, query: searchText,
                                       merged: aggregating && session.scope == .all ? session : nil,
                                       providers: mode.searchProviders,
@@ -562,12 +561,13 @@ struct SearchView: View {
                         .id(aggregating ? session.scope.title : "")
                         .contentCrossfade(on: session.scope)
                 } else {
-                    // 探索 has no separate 精选 page in any layout: browse here.
-                    ExploreShelves()
+                    if historyEnabled { searchHistorySection }
                 }
                 PlayerClearanceSpacer()
             }
-            .appTabRootTitleLift()
+            .pageHeaderTopPadding(phoneLayout.contentInset)
+            .appTabRootTitleLift(pageTopPadding: phoneLayout.contentInset)
+            .padding(.bottom, phoneLayout.isEnabled ? AppTabRootTitleHeader.barOverlap : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         #if os(iOS)
@@ -639,45 +639,53 @@ struct SearchView: View {
             }
             .padding(.horizontal, Theme.Layout.contentInset)
 
-            ScenePreservingScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(history.entries) { entry in
-                        HStack(spacing: 4) {
-                            Button {
-                                applyKeyword(entry.query)
-                            } label: {
-                                Text(entry.query)
-                                    .font(Theme.Typography.secondary)
-                                    .lineLimit(1)
-                                    .padding(.leading, 12)
-                                    .padding(.vertical, 7)
-                            }
-                            .buttonStyle(.plain)
+            if history.entries.isEmpty {
+                Text("搜索后会在这里保留最近的记录")
+                    .font(Theme.Typography.secondary)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+            } else {
+                ScenePreservingScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(history.entries) { entry in
+                            HStack(spacing: 4) {
+                                Button {
+                                    applyKeyword(entry.query)
+                                } label: {
+                                    Text(entry.query)
+                                        .font(Theme.Typography.secondary)
+                                        .lineLimit(1)
+                                        .padding(.leading, 12)
+                                        .padding(.vertical, 7)
+                                }
+                                .buttonStyle(.plain)
 
-                            Button {
-                                withAnimation(AppAnimation.quick) { history.remove(entry.query) }
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 24, height: 28)
-                                    .contentShape(Rectangle())
+                                Button {
+                                    withAnimation(AppAnimation.quick) { history.remove(entry.query) }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 28)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, 4)
+                                .accessibilityLabel("删除历史 \(entry.query)")
                             }
-                            .buttonStyle(.plain)
-                            .padding(.trailing, 4)
-                            .accessibilityLabel("删除历史 \(entry.query)")
-                        }
-                        .background(.primary.opacity(0.06), in: Capsule())
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                history.remove(entry.query)
-                            } label: {
-                                Label("删除此记录", systemImage: "trash")
+                            .background(.primary.opacity(0.06), in: Capsule())
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    history.remove(entry.query)
+                                } label: {
+                                    Label("删除此记录", systemImage: "trash")
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, Theme.Layout.contentInset)
                 }
-                .padding(.horizontal, Theme.Layout.contentInset)
             }
         }
         .accessibilityElement(children: .contain)
@@ -685,31 +693,102 @@ struct SearchView: View {
     }
 
     private var scopePicker: some View {
-        Picker("", selection: $session.scope) {
-            Text("综合").tag(SearchSession.Scope.all)
-            ForEach(mode.searchProviders) { provider in
-                Text(provider.shortName).tag(SearchSession.Scope.platform(provider))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.small) {
+                SearchOptionChip(title: "聚合搜索", selected: session.scope == .all,
+                                 color: Theme.accent, systemImage: "magnifyingglass") {
+                    session.scope = .all
+                }
+                ForEach(mode.searchProviders) { provider in
+                    SearchOptionChip(title: provider.shortName,
+                                     selected: session.scope == .platform(provider),
+                                     color: provider.palette.first ?? Theme.accent) {
+                        session.scope = .platform(provider)
+                    }
+                }
             }
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, Theme.Layout.contentInset)
         .accessibilityIdentifier("searchScopePicker")
+    }
+
+    private var searchableSearchTabs: [SearchViewModel.Tab] {
+        let providers: [MusicProvider]
+        if case .platform(let provider) = session.scope {
+            providers = [provider]
+        } else {
+            providers = mode.searchProviders.isEmpty
+                ? [MusicProviderContext.shared.current]
+                : mode.searchProviders
+        }
+        return SearchViewModel.Tab.allCases.filter { tab in
+            tab == .all || providers.contains { SearchViewModel.supports(tab, provider: $0) }
+        }
+    }
+
+    private var searchAccentColor: Color {
+        if case .platform(let provider) = session.scope {
+            return provider.palette.first ?? Theme.accent
+        }
+        return mode.searchProviders.isEmpty
+            ? (MusicProviderContext.shared.current.palette.first ?? Theme.accent)
+            : Theme.accent
+    }
+
+    private var searchModel: SearchViewModel {
+        session.model(aggregating: !mode.searchProviders.isEmpty || session.scope != .all)
     }
 }
 
 private struct SearchTabPicker: View {
     @ObservedObject var model: SearchViewModel
+    let selectedColor: Color
+    let tabs: [SearchViewModel.Tab]
 
     var body: some View {
-        Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases.filter { SearchViewModel.supports($0, provider: MusicProviderContext.shared.current) }) { tab in
-                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.small) {
+                ForEach(tabs) { tab in
+                    SearchOptionChip(title: tab.rawValue, selected: model.tab == tab, color: selectedColor) {
+                        model.tab = tab
+                    }
+                }
             }
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, Theme.Layout.contentInset)
+        .accessibilityIdentifier("searchResultCategoryPicker")
+        .aboveHorizontalScroller()
+    }
+}
+
+private struct SearchOptionChip: View {
+    let title: String
+    let selected: Bool
+    let color: Color
+    var systemImage: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.tight) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                Text(title)
+                    .lineLimit(1)
+            }
+            .font(Theme.Typography.caption.weight(selected ? .semibold : .medium))
+            .foregroundStyle(selected ? color : Color.primary)
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.vertical, Theme.Spacing.small)
+            .background(selected ? color.opacity(0.15) : Color.primary.opacity(0.055), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(selected ? color.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 0.8)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
