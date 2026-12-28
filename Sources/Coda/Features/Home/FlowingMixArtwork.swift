@@ -124,9 +124,15 @@ extension EnvironmentValues {
 
 // CUSTOM: coda02-port — page-wide low-cost flowing background, sharing the existing cloud renderer.
 private struct Coda02FlowingPageBackgroundModifier: ViewModifier {
+    @Environment(\.coda02FlowingPageBackgroundAvailable) private var hasRootBackground
+
     func body(content: Content) -> some View {
         #if os(iOS)
-        if !CustomBackgroundStore.shared.isActive {
+        if hasRootBackground {
+            content
+                .environment(\.coda02FlowingPageBackgroundAvailable, true)
+                .scrollContentBackground(.hidden)
+        } else if !CustomBackgroundStore.shared.isActive {
             content
                 .environment(\.coda02FlowingPageBackgroundAvailable, true)
                 .scrollContentBackground(.hidden)

@@ -1509,6 +1509,25 @@ public struct IOSMainWindow: View {
         path.wrappedValue = destinations
     }
 
+    // CUSTOM: coda02-port — keep pushed provider pages in the palette of the platform card that opened them.
+    private func flowingProvider(for destinations: [Destination]) -> MusicProvider {
+        guard let destination = destinations.last else { return AccountStore.shared.provider }
+        switch destination {
+        case .aggregate(let page):
+            return page.provider
+        case .providerToplists(let provider), .platformPlaylists(let provider),
+             .providerPlaylistCategories(let provider):
+            return provider
+        case .providerPlaylistCategory(let provider, _, _):
+            return provider
+        case .searchKind(let route):
+            if case .platform(let provider) = route.source { return provider }
+            return AccountStore.shared.provider
+        default:
+            return AccountStore.shared.provider
+        }
+    }
+
     @ViewBuilder
     private func tabStack<Content: View>(
         _ tab: IOSTab,
@@ -1516,9 +1535,10 @@ public struct IOSMainWindow: View {
     ) -> some View {
         let isVisible = selectedTab == tab || leavingTab == tab
         let isContentVisible = isVisible && !(tab == selectedTab && isCoverFlowUp)
-        NavigationStack(path: binding(for: tab)) {
+        let path = binding(for: tab)
+        NavigationStack(path: path) {
             ZStack {
-                FlowingProviderPageBackground(provider: AccountStore.shared.provider)
+                FlowingProviderPageBackground(provider: flowingProvider(for: path.wrappedValue))
                 content()
                     .appDestinations()
             }

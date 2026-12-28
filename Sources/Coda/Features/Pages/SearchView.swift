@@ -856,7 +856,10 @@ struct SearchKindView: View {
                 SearchResultsView(model: session.model(aggregating: route.source != .current),
                                   query: route.query,
                                   merged: route.source == .merged ? session : nil,
-                                  providers: mode.searchProviders.filter { $0.supports(.searchSongs) },
+                                  // CUSTOM: coda02-port — a preset Bilibili page must use the requested result kind's capability.
+                                  providers: mode.searchProviders.filter {
+                                      SearchViewModel.supports(route.kind, provider: $0)
+                                  },
                                   source: route.source)
                 PlayerClearanceSpacer()
             }
@@ -864,6 +867,14 @@ struct SearchKindView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle(LocalizedStringKey(route.kind.rawValue))
+        #if os(iOS)
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .pad,
+               case .platform(let provider) = route.source {
+                FlowingProviderPageBackground(provider: provider)
+            }
+        }
+        #endif
     }
 }
 

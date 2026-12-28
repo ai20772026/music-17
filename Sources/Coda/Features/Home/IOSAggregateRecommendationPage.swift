@@ -65,6 +65,33 @@ private struct IOSProviderRecommendationCard: View {
             return bilibiliOptions + features
         }
         var result = features
+        // CUSTOM: coda02-port — replace the single generic Qishui mix with its four real scene actions.
+        if provider.homeContinuousMix == .scenes {
+            result.removeAll {
+                if case .qishuiScene = $0.action { return true }
+                return false
+            }
+            result.append(contentsOf: QishuiListeningScene.preferences.map { scene in
+                AggregateFeature(
+                    id: "scene:\(provider.rawValue):\(scene.id)",
+                    provider: provider,
+                    coverURL: nil,
+                    headline: scene.title,
+                    caption: String(localized: "听歌模式"),
+                    detail: provider.name,
+                    action: .qishuiScene(scene)
+                )
+            })
+            result.append(AggregateFeature(
+                id: "other-scenes:\(provider.rawValue)",
+                provider: provider,
+                coverURL: nil,
+                headline: String(localized: "其他模式"),
+                caption: String(localized: "更多听歌模式"),
+                detail: provider.name,
+                action: .open(.aggregate(.qishuiModes(provider)))
+            ))
+        }
         if let slot = provider.homeDiscoverySlots.first(where: {
             !provider.showsSongRows($0) && $0 != .radios
         }) {
@@ -254,7 +281,7 @@ private struct IOSProviderRecommendationCard: View {
 
     private func canPlay(_ feature: AggregateFeature) -> Bool {
         switch feature.action {
-        case .fm, .qqScene, .qishuiScene:
+        case .fm, .qqScene, .qishuiScene(_):
             return true
         case .open:
             return !feature.tracks.isEmpty || feature.playlistID != nil
@@ -267,8 +294,8 @@ private struct IOSProviderRecommendationCard: View {
             player.startFM(provider: provider)
         case .qqScene:
             player.startFM(provider: .qq, qqScene: .guessYouLike)
-        case .qishuiScene:
-            player.playQishuiScene(.defaultRecommendation)
+        case .qishuiScene(let scene):
+            player.playQishuiScene(scene)
         case .open(let destination):
             if !feature.tracks.isEmpty {
                 player.play(tracks: feature.tracks, source: .none, isRecommendation: true)
@@ -282,7 +309,7 @@ private struct IOSProviderRecommendationCard: View {
 
     private func icon(for feature: AggregateFeature) -> String {
         switch feature.action {
-        case .fm, .qqScene, .qishuiScene: "waveform"
+        case .fm, .qqScene, .qishuiScene(_): "waveform"
         case .open(.aggregate(.daily)): "sun.max"
         case .open(.radarPlaylist): "dot.radiowaves.left.and.right"
         case .open(.providerToplists): "chart.bar"

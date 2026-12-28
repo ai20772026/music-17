@@ -207,7 +207,14 @@ struct ProviderPlaylistCategoriesView: View {
             }
         }
         .navigationTitle("其他歌单")
-        .background { FlowingProviderPageBackground(provider: provider) }
+        // CUSTOM: coda02-port — iPad has a separate destination stack; iPhone uses its route-aware tab background.
+        #if os(iOS)
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                FlowingProviderPageBackground(provider: provider)
+            }
+        }
+        #endif
         .accessibilityIdentifier("provider-playlist-category-picker-\(provider.rawValue)")
         .task { await catalog.load() }
     }
@@ -263,7 +270,13 @@ struct ProviderPlaylistCategoryView: View {
             }
         }
         .navigationTitle(LocalizedStringKey(title))
-        .background { FlowingProviderPageBackground(provider: provider) }
+        #if os(iOS)
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                FlowingProviderPageBackground(provider: provider)
+            }
+        }
+        #endif
         .task(id: ExploreCategoryModel.refreshKey(of: category)) { await model.refresh(category) }
     }
 }

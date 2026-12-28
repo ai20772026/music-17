@@ -365,36 +365,40 @@ struct SettingsPageView: View {
     let page: SettingsPage
 
     var body: some View {
-        switch page {
-        case .general: GeneralSettingsPage()
-        case .customBackground: CustomBackgroundSettingsPage()
-        #if os(iOS)
-        case .widget: WidgetSettingsPage()
-        #endif
-        case .lyricsAndStage: LyricsAndStageSettingsPage()
-        case .playerActionBar: PlayerActionBarSettingsPage()
-        case .mergedAndChorus: MergedCollectionAndChorusSettingsPage()
-        case .listenTogether: ListenTogetherSheet()
-        case .audioStudio: AudioStudioSettingsPage()
-        case .playbackConvenience: PlaybackConvenienceSettingsPage()
-        case .powerDiagnostics: PowerDiagnosticsSettingsPage()
-        #if os(macOS)
-        case .shortcuts: ShortcutSettingsView()
-        #endif
-        case .autoMix: AutoMixSettingsPage()
-        case .customSources: CustomSourcesSettingsPage()
-        case .plugins: PluginsView()
-        case .pluginDetail(let id): PluginDetailView(pluginID: id, flow: PluginInstallFlow.shared)
-        case .pluginIndexes: PluginIndexesView(flow: PluginInstallFlow.shared)
-        case .storage: StorageSettingsPage()
-        case .sync: SyncSettingsPage()
-        case .runLog: RunLogView()
-        case .sponsor: SponsorSupportView()
-        case .featureControls: FeatureControlsPage()
-        case .featureGuide: FeatureGuidePage()
-        case .about: AboutSettingsPage()
-        case .licenses: OpenSourceLicensesView()
+        Group {
+            switch page {
+            case .general: GeneralSettingsPage()
+            case .customBackground: CustomBackgroundSettingsPage()
+            #if os(iOS)
+            case .widget: WidgetSettingsPage()
+            #endif
+            case .lyricsAndStage: LyricsAndStageSettingsPage()
+            case .playerActionBar: PlayerActionBarSettingsPage()
+            case .mergedAndChorus: MergedCollectionAndChorusSettingsPage()
+            case .listenTogether: ListenTogetherSheet()
+            case .audioStudio: AudioStudioSettingsPage()
+            case .playbackConvenience: PlaybackConvenienceSettingsPage()
+            case .powerDiagnostics: PowerDiagnosticsSettingsPage()
+            #if os(macOS)
+            case .shortcuts: ShortcutSettingsView()
+            #endif
+            case .autoMix: AutoMixSettingsPage()
+            case .customSources: CustomSourcesSettingsPage()
+            case .plugins: PluginsView()
+            case .pluginDetail(let id): PluginDetailView(pluginID: id, flow: PluginInstallFlow.shared)
+            case .pluginIndexes: PluginIndexesView(flow: PluginInstallFlow.shared)
+            case .storage: StorageSettingsPage()
+            case .sync: SyncSettingsPage()
+            case .runLog: RunLogView()
+            case .sponsor: SponsorSupportView()
+            case .featureControls: FeatureControlsPage()
+            case .featureGuide: FeatureGuidePage()
+            case .about: AboutSettingsPage()
+            case .licenses: OpenSourceLicensesView()
+            }
         }
+        // CUSTOM: coda02-port — apply the shared flowing page surface to every settings destination.
+        .coda02FlowingPageBackground()
     }
 }
 

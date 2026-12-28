@@ -24,6 +24,7 @@ struct ArtistDetailView: View {
     #endif
 
     private let player = PlayerService.shared
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openDestination) private var openDestination
     @Environment(\.replaceDestination) private var replaceDestination
     @EnvironmentObject private var account: AccountStore
@@ -48,16 +49,16 @@ struct ArtistDetailView: View {
         ProfileDetailPage(
             artworkBackdropURL: artist?.picUrl,
             usesArtworkBackdrop: true,
-            usesArtworkWash: true,
-            ignoresTopSafeArea: usesPhoneHeader
+            usesArtworkWash: true
         ) {
             if let artist {
                 profileHeader(artist)
-                detailActions(artist)
+                artistActions(artist)
                 if let recentAlbum {
                     SectionHeader(title: "最近专辑")
                         .padding(.horizontal, layout.contentInset)
-                    albumCard(recentAlbum)
+                    ArtistRecentAlbumCard(album: recentAlbum)
+                        .padding(.horizontal, layout.contentInset)
                 }
                 if !hotSongs.isEmpty {
                     SectionHeader(title: "热门单曲", action: {
@@ -99,18 +100,29 @@ struct ArtistDetailView: View {
         .loadingCrossfade(artist == nil && isLoading)
         .musicLibraryNavigationTitle(artist?.name ?? String(localized: "歌手"), enabled: true)
         #if os(iOS)
+        .navigationBarBackButtonHidden(usesPhoneHeader)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if usesPhoneHeader, let artist {
-                ToolbarItem(placement: .topBarTrailing) {
+            if usesPhoneHeader {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: {
+                        DetailNavigationGlassIcon(systemName: "chevron.backward")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回")
+                    .accessibilityIdentifier("artistBack")
+                }
+            }
+            if let artist {
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
                         PlatformPageMenu(page: page(artist), replace: replaceDestination)
                         DownloadCollectionButton(tracks: hotSongs, owner: "artist:\(artistID)",
                                                  name: "\(artist.name) · 热门单曲", menuPresentation: true)
                     } label: {
-                        Image(systemName: "ellipsis")
+                        DetailNavigationGlassIcon(systemName: "ellipsis")
                     }
-                    .tint(.primary)
+                    .buttonStyle(.plain)
                     .preparesPlatforms(of: page(artist))
                     .accessibilityLabel("更多操作")
                     .accessibilityIdentifier("artistMoreActions")
@@ -287,14 +299,14 @@ struct ArtistDetailView: View {
                     Text(artist.alias.joined(separator: " / "))
                         .font(.subheadline)
                         .lineLimit(1)
-                        .foregroundStyle(.white.opacity(0.82))
+                        .foregroundStyle(.secondary)
                 }
 
                 Text(catalogText(artist))
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .multilineTextAlignment(.center)
         }
         .animation(.easeInOut(duration: 0.4), value: motionCoverURL)
@@ -313,36 +325,71 @@ struct ArtistDetailView: View {
         .artist(artist, id: artistID, provider: provider)
     }
 
-    private func detailActions(_ artist: ArtistSummary, horizontalPadding: CGFloat? = nil) -> some View {
-        PlaylistPrimaryActions(
-            isSaved: isFollowed,
-            canSave: provider.supports(.collectionArtists) && account.isLoggedIn(on: provider) && !isLoadingFollow,
-            canPlay: !hotSongs.isEmpty,
-            isSaving: isUpdatingFollow,
-            onToggleSaved: toggleFollow,
-            onPlayAll: {
-                player.play(tracks: hotSongs, source: .artist(artistID),
-                            context: .artist(id: artistID, name: artist.name))
-            },
-            onShufflePlay: {
-                player.playShuffled(tracks: hotSongs, source: .artist(artistID),
-                                    context: .artist(id: artistID, name: artist.name))
-            },
-            showsSaveInTrailingSlot: true,
-            saveAccessibilityLabel: isFollowed ? String(localized: "取消关注歌手") : String(localized: "关注歌手"),
-            saveAccessibilityIdentifier: "artistFollow",
-            horizontalPadding: horizontalPadding
-        ) {
-            Menu {
-                PlatformPageMenu(page: page(artist), replace: replaceDestination)
-                DownloadCollectionButton(tracks: hotSongs, owner: "artist:\(artistID)",
-                                         name: "\(artist.name) · 热门单曲", menuPresentation: true)
-            } label: { PlaylistMoreLabel() }
-            .preparesPlatforms(of: page(artist))
-            .accessibilityLabel("更多操作")
-            .accessibilityIdentifier("artistMoreActions")
+    // CUSTOM: coda02-port — match the reference artist action row while keeping Coda-17 playback and follow services.
+    private func artistActions(_ artist: ArtistSummary) -> some View {
+        GeometryReader { geometry in
+            let spacing = Theme.Spacing.small
+            let contentWidth = geometry.size.width - layout.contentInset * 2
+            let sideActionsWidth = 52 * 2 + Theme.Layout.detailActionHeight
+            let playWidth = max(100, contentWidth - sideActionsWidth - spacing * 3)
+
+            HStack(spacing: spacing) {
+                profileActionButton(icon: "shuffle", label: "随机播放歌手热门单曲",
+                                    disabled: hotSongs.isEmpty, identifier: "artistShuffle") {
+                    player.playShuffled(tracks: hotSongs, source: .artist(artistID),
+                                        context: .artist(id: artistID, name: artist.name))
+                }
+
+                Button {
+                    player.play(tracks: hotSongs, source: .artist(artistID),
+                                context: .artist(id: artistID, name: artist.name))
+                } label: {
+                    Label("播放", systemImage: "play.fill")
+                        .font(Theme.Typography.cardTitle)
+                        .frame(width: playWidth, height: 52)
+                        .foregroundStyle(.black)
+                        .background(.white, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(hotSongs.isEmpty)
+                .accessibilityLabel("播放歌手热门单曲")
+                .accessibilityIdentifier("artistPlay")
+
+                profileActionButton(icon: isFollowed ? "star.fill" : "star",
+                                    label: isFollowed ? "取消关注歌手" : "关注歌手",
+                                    disabled: !provider.supports(.collectionArtists)
+                                        || !account.isLoggedIn(on: provider)
+                                        || isLoadingFollow || isUpdatingFollow,
+                                    identifier: "artistFollow",
+                                    action: toggleFollow)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, layout.contentInset)
         }
+        .frame(height: 52)
     }
+
+    private func profileActionButton(
+        icon: String,
+        label: String,
+        disabled: Bool,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 52, height: 52)
+                .compatGlass(interactive: true, in: Circle())
+                .overlay(Circle().stroke(.primary.opacity(0.12), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
     private func albumCard(_ album: AlbumSummary) -> some View {
         NavigationLink(value: Destination.album(album.id)) {
             CoverCardBody(
@@ -383,6 +430,54 @@ struct ArtistDetailView: View {
 
     private var loadingHeader: some View {
         MusicLibraryHeaderSkeleton(artistHero: true, fullBleedArtwork: true)
+    }
+}
+
+// CUSTOM: coda02-port — recent artist album uses the wide photo-tinted tile from the reference page.
+private struct ArtistRecentAlbumCard: View {
+    let album: AlbumSummary
+    @Environment(\.detailArtworkPageColor) private var artworkPageColor
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        NavigationLink(value: Destination.album(album.id)) {
+            HStack(spacing: Theme.Spacing.component) {
+                CachedAsyncImage(url: album.picUrl?.resizedImageURL(256), animated: false) {
+                    Theme.LikedMusic.cover
+                }
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                    Text(album.publishYear.isEmpty ? "最新发行" : album.publishYear)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                    Text(album.name)
+                        .font(Theme.Typography.cardTitle)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    Text(album.artistName)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(Theme.Spacing.component)
+            .background(
+                (artworkPageColor ?? Theme.LikedMusic.background(colorScheme)).opacity(0.84),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(.white.opacity(colorScheme == .dark ? 0.12 : 0.35), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.4), value: artworkPageColor)
     }
 }
 

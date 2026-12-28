@@ -491,7 +491,7 @@ private struct AggregateFeatureCard: View, Equatable {
         switch feature.action {
         case .fm(let provider): player.startFM(provider: provider)
         case .qqScene: player.startFM(provider: .qq, qqScene: .guessYouLike)
-        case .qishuiScene: player.playQishuiScene(.defaultRecommendation)
+        case .qishuiScene(let scene): player.playQishuiScene(scene)
         case .open:
             if !feature.tracks.isEmpty {
                 player.play(tracks: feature.tracks, source: .none, isRecommendation: true)
@@ -853,13 +853,13 @@ struct AggregateSectionHeader: View {
 }
 
 enum AggregatePage: Hashable {
-    case daily(MusicProvider), liked(MusicProvider)
+    case daily(MusicProvider), liked(MusicProvider), qishuiModes(MusicProvider)
     case discovery(MusicProvider, HomeDiscoverySlot)
     case albums(MusicProvider), artists(MusicProvider)
 
     var provider: MusicProvider {
         switch self {
-        case .daily(let provider), .liked(let provider), .discovery(let provider, _),
+        case .daily(let provider), .liked(let provider), .qishuiModes(let provider), .discovery(let provider, _),
              .albums(let provider), .artists(let provider): return provider
         }
     }
@@ -868,6 +868,7 @@ enum AggregatePage: Hashable {
         switch self {
         case .daily(let provider): return AggregateProviderHome.dailyTitle(of: provider)
         case .liked: return String(localized: "根据你喜爱的歌曲推荐")
+        case .qishuiModes: return String(localized: "其他模式")
         case .discovery(let provider, let slot): return provider.homeTitle(for: slot)
         case .albums: return String(localized: "新碟上架")
         case .artists: return String(localized: "推荐歌手")
@@ -887,6 +888,7 @@ struct AggregatePageView: View {
         switch page {
         case .daily: return home?.daily ?? []
         case .liked: return home?.suggestions.likedTracks ?? []
+        case .qishuiModes: return nil
         case .discovery(let provider, let slot):
             guard provider.showsSongRows(slot) else { return nil }
             if case .songs(let tracks) = home?.discovery.contents[slot] { return tracks }
@@ -897,7 +899,9 @@ struct AggregatePageView: View {
 
     var body: some View {
         Group {
-            if let songs {
+            if case .qishuiModes = page {
+                qishuiModesPage
+            } else if let songs {
                 AggregateSongsPage(page: page, home: home, tracks: songs)
             } else {
                 grid
@@ -912,6 +916,13 @@ struct AggregatePageView: View {
             model.sync()
             await model.home(of: page.provider)?.load(force: false)
         }
+        #if os(iOS)
+        .background {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                FlowingProviderPageBackground(provider: page.provider)
+            }
+        }
+        #endif
     }
 
     private var grid: some View {
@@ -925,6 +936,48 @@ struct AggregatePageView: View {
                     artistPageContent
                 } else {
                     CardGrid { cards }
+                }
+                PlayerClearanceSpacer()
+            }
+            .padding(.horizontal, Theme.Layout.contentInset)
+            .padding(.top, Theme.Layout.contentInset)
+        }
+        .navigationTitle(page.title)
+    }
+
+    // CUSTOM: coda02-port — use the existing Qishui scene feed for the dedicated “other modes” page.
+    private var qishuiModesPage: some View {
+        let scenes = home?.scenes.filter { scene in
+            !QishuiListeningScene.preferences.contains(where: { $0.id == scene.id })
+        } ?? []
+        return ScenePreservingScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                HStack(spacing: Theme.Spacing.control) {
+                    PlatformMark(provider: page.provider, size: 32)
+                    Text(page.title).font(Theme.Typography.detailTitle).lineLimit(1)
+                }
+                if !scenes.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: ListeningModeCard.side))],
+                              alignment: .leading, spacing: Theme.Spacing.small) {
+                        ForEach(scenes) { scene in
+                            ListeningModeCard(
+                                title: scene.title,
+                                mode: scene.mode,
+                                icon: ListeningModeIcons.image(for: scene.mode),
+                                status: .idle
+                            ) {
+                                PlayerService.shared.playQishuiScene(scene)
+                            }
+                        }
+                    }
+                } else if home?.isLoadingScenes == true {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 220)
+                } else if let error = home?.scenesError {
+                    ErrorStateView(message: error) { Task { await home?.load(force: true) } }
+                        .frame(minHeight: 220)
+                } else {
+                    EmptyStateView(icon: "waveform", title: "暂无其他听歌模式")
+                        .frame(maxWidth: .infinity, minHeight: 220)
                 }
                 PlayerClearanceSpacer()
             }
@@ -985,7 +1038,7 @@ struct AggregatePageView: View {
                 }
                 .buttonStyle(.cardPress)
             }
-        case .daily, .liked:
+        case .daily, .liked, .qishuiModes:
             EmptyView()
         }
     }
@@ -1022,6 +1075,8 @@ private struct AggregateSongsPage: View {
         switch page {
         case .daily: return home?.dailyError
         case .liked: return home?.suggestions.likedError
+        // CUSTOM: coda02-port — return the actual scene-feed failure for Qishui's additional modes.
+        case .qishuiModes: return home?.scenesError
         case .discovery(_, let slot):
             return home?.discovery.failedSlots.contains(slot) == true ? String(localized: "推荐加载失败，请重试") : nil
         case .albums, .artists: return nil

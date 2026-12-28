@@ -32,6 +32,8 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     @Published private(set) var scenes: [QishuiListeningScene] = []
     /// Until the first answer, successful or not. The last known modes show meanwhile.
     @Published private(set) var isLoadingScenes: Bool
+    // CUSTOM: coda02-port — expose Qishui scene-feed failures to the dedicated modes page.
+    @Published private(set) var scenesError: String?
     private let scenesGate = PanelRefreshGate()
 
     init(provider: MusicProvider, userID: String) {
@@ -175,10 +177,20 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     }
 
     private func loadScenes(force: Bool) async {
-        guard provider.homeModules.contains(.scenes),
-              let feed = provider.platform as? any PlatformQishuiFeed,
-              let ticket = scenesGate.begin(key: MusicProviderContext.shared.authenticationKey ?? "", lifetime: 900, force: force) else {
-            if provider.homeModules.contains(.scenes) { isLoadingScenes = false }
+        guard provider.homeModules.contains(.scenes) else {
+            isLoadingScenes = false
+            return
+        }
+        guard let feed = provider.platform as? any PlatformQishuiFeed else {
+            scenesError = String(localized: "该平台未提供听歌模式数据")
+            isLoadingScenes = false
+            return
+        }
+        guard let ticket = scenesGate.begin(
+            key: MusicProviderContext.shared.authenticationKey ?? "",
+            lifetime: 900,
+            force: force
+        ) else {
             return
         }
         isLoadingScenes = scenes.isEmpty
@@ -187,12 +199,19 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
             if scenesGate.isCurrent(ticket) { isLoadingScenes = false }
             scenesGate.finish(ticket, success: success)
         }
-        guard let fresh = try? await feed.listeningScenes(), scenesGate.accepts(ticket) else { return }
-        if !fresh.isEmpty && fresh != scenes {
-            scenes = fresh
-            QishuiSceneCache.save(fresh, userID: userID)
+        // CUSTOM: coda02-port — retain the provider's actual error instead of turning a failed scene request into an empty success.
+        do {
+            let fresh = try await feed.listeningScenes()
+            guard scenesGate.accepts(ticket) else { return }
+            scenesError = nil
+            if !fresh.isEmpty && fresh != scenes {
+                scenes = fresh
+                QishuiSceneCache.save(fresh, userID: userID)
+            }
+            success = !fresh.isEmpty
+        } catch {
+            scenesError = error.localizedDescription
         }
-        success = !fresh.isEmpty
     }
 
     func replaceDaily(_ rejected: Track, with replacement: Track) {
@@ -259,7 +278,8 @@ enum AggregateFeatureAction: Hashable {
     case open(Destination)
     case fm(MusicProvider)
     case qqScene
-    case qishuiScene
+    // CUSTOM: coda02-port — preserve the exact Qishui mode selected by its recommendation card.
+    case qishuiScene(QishuiListeningScene)
 }
 
 struct AggregateFeature: Identifiable, Equatable {
@@ -392,7 +412,8 @@ final class AggregateHomeModel: ObservableObject {
         case .scenes:
             mixes.append(.init(id: "scene:\(home.id)", provider: provider, coverURL: continuousCover,
                                headline: String(localized: "汽水推荐"), caption: String(localized: "连续推荐"),
-                               detail: String(localized: "根据你的口味，一首接一首"), action: .qishuiScene))
+                               detail: String(localized: "根据你的口味，一首接一首"),
+                               action: .qishuiScene(.defaultRecommendation)))
         case .guessYouLike:
             mixes.append(.init(id: "fm:\(home.id)", provider: provider, coverURL: continuousCover,
                                headline: String(localized: "猜你喜欢"), caption: String(localized: "连续推荐"),

@@ -973,7 +973,14 @@ struct NowPlayingView: View {
         init(width: CGFloat) { scale = min(1.15, max(0.95, width / 356)) }
         init(scale: CGFloat) { self.scale = scale }
         var progressHeight: CGFloat { 52 * scale }
-        var progressGap: CGFloat { 24 * scale }
+        // CUSTOM: coda02-port — match the reference spacing on iOS without changing the Mac layout.
+        var progressGap: CGFloat {
+            #if os(iOS)
+            16 * scale
+            #else
+            24 * scale
+            #endif
+        }
         var transportHeight: CGFloat { 82 * scale }
         var transportGap: CGFloat { 36 * scale }
         // CUSTOM: coda02-port — iOS has no bottom volume row.
@@ -1012,11 +1019,11 @@ struct NowPlayingView: View {
             controlLayer(animated: animated, offset: 148, showDelay: 0.075, hideDelay: 0.025) {
                 volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
             }
-            #endif
             Color.clear.frame(height: metrics.utilityGap)
             controlLayer(animated: animated, offset: 128, showDelay: 0.10, hideDelay: 0) {
                 utility().frame(height: metrics.utilityHeight)
             }
+            #endif
         }
         .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
@@ -1071,7 +1078,9 @@ struct NowPlayingView: View {
                 usesPortraitHeaderSizing: true,
                 movesMoreToDeviceRow: true,
                 showsMoreBesideFavorite: true,
-                metadataWidth: max(0, width - 72 - 12 - (player.currentTrack == nil ? 0 : 88 + 2 * Theme.Spacing.small)),
+                // CUSTOM: coda02-port — reserve the reference-width action area above lyrics and album artwork.
+                metadataWidth: max(0, width - 72 - 12
+                    - (player.currentTrack == nil ? 0 : 132 + 3 * Theme.Spacing.small)),
                 onAddToPlaylist: togglePlaylistPanel,
                 showsPlaybackControls: showsPlaybackControlsInMoreMenu,
                 additionalMenuItems: additionalPlayerActionMenuItems
