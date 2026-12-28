@@ -150,8 +150,6 @@ enum SidebarItem: Hashable {
     case daily
     case recents
     case collections
-    // CUSTOM: coda02-port — open saved albums directly from the library's album section.
-    case collectionAlbums
     case cloud
     case playlist(Int)
 }
@@ -174,6 +172,8 @@ enum Destination: Hashable {
     case playRanking
     case listeningReport
     case collections
+    // CUSTOM: coda02-port — open saved albums directly from the library's album section.
+    case collectionAlbums
     case recentCollections
     case librarySection(LibrarySection)
     case cloud
