@@ -7,6 +7,10 @@ struct IOSAggregateRecommendationPage: View {
     @Environment(\.colorScheme) private var colorScheme
     private var phoneLayout = PhonePageLayout()
 
+    init(model: AggregateHomeModel) {
+        self.model = model
+    }
+
     private var featuresByProvider: [MusicProvider: [AggregateFeature]] {
         Dictionary(grouping: model.featureSlots.compactMap(\.feature), by: \.provider)
     }
@@ -260,7 +264,7 @@ private struct IOSProviderRecommendationCard: View {
         switch feature.action {
         case .fm, .qqScene, .qishuiScene: "waveform"
         case .open(.aggregate(.daily)): "sun.max"
-        case .open(.radarPlaylist), .open(.aggregate(.radars)): "dot.radiowaves.left.and.right"
+        case .open(.radarPlaylist): "dot.radiowaves.left.and.right"
         case .open(.providerToplists): "chart.bar"
         default: "music.note.list"
         }
