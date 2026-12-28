@@ -1,0 +1,37 @@
+{
+  "name": "Coda",
+  "subtitle": "Coda 7obu 增强版 · Native music client",
+  "description": "Coda 是独立维护的原生音乐客户端，应用不内置任何音乐平台，平台与音源由用户自行安装的第三方插件提供。iOS IPA 未签名，需通过适用的侧载签名工具安装。\n\nAn independently maintained native music client. No music service is built in; services and audio sources come from third-party plugins you install yourself. The iOS IPA requires signing before installation.",
+  "iconURL": "https://raw.githubusercontent.com/91vrvd/Coda/main/docs/assets/icon.png",
+  "website": "https://github.com/91vrvd/Coda",
+  "tintColor": "#EC4949",
+  "featuredApps": ["wow.caicai.coda"],
+  "apps": [
+    {
+      "name": "Coda",
+      "bundleIdentifier": "wow.caicai.coda",
+      "developerName": "91vrvd",
+      "subtitle": "Coda 7obu 增强版 · Native music client",
+      "localizedDescription": "原生播放、歌词与歌单管理。在「设置 › 插件」安装插件后接入音乐平台，可用功能由插件决定。安装前需对 IPA 签名。\n\nNative playback, lyrics and playlists. Add plugins in Settings to connect music services; available features depend on the plugin. Sign the IPA with an applicable sideloading tool before installation.",
+      "iconURL": "https://raw.githubusercontent.com/91vrvd/Coda/main/docs/assets/icon.png",
+      "tintColor": "#EC4949",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "1.6.3",
+          "buildVersion": "136",
+          "marketingVersion": "1.6.3",
+          "date": "2026-12-27",
+          "localizedDescription": "# Coda 7obu 增强版 v1.6.3（音源优选常驻插件供流源）\n\n优化纯供流插件在「音源优选」面板中的展示与切换体验（Build `136`）：\n\n### 本次改进内容\n1. **音源优选常驻展示已启用的 `foreignSongs` 插件供流源**\n   - 此前像 Apple Music 换区版这类声明了 `foreignSongs: true` 的纯供流插件，只有在「当前歌曲正好由它供流」时才会临时出现在音源优选列表中，切歌再切回就会消失。\n   - `v1.6.3` 改为只要该供流插件已启用且可用，就在「音源优选」面板中**常驻显示**（自动排除歌曲自身所属平台避免重复），切歌、切回上一首、杀进程重进都保持可见；禁用或卸载插件后自动隐藏。\n   - 不改动自动选源策略，同时完整保留快速音质面板、文件大小显示与自定义音源自动查询，并支持参与「切换到最佳音源」比对。\n2. **优化供流插件区块标题**\n   - 无平台账号的纯供流插件不再显示误导性的「未登录」，直接展示清晰的平台名称。\n\n---\n\n### 合规与安装提示\n- 本公开版严格遵循 AGPL-3.0，**零内置第三方插件（`.codaplugin`）、零自定义音源脚本、零硬编码个人密钥、零影视模块**。\n- **Mac**：下载 `Coda-1.6.3-macOS-Universal.zip`，解压拖入「应用程序」覆盖即可（Apple 芯片 / Intel 通用）。\n- **iPhone / iPad**：下载 `Coda-1.6.3-iOS.ipa`（未签名，已内置桌面小组件）。签名安装时**请勿开启「移除 embedded / Remove extensions」**，或通过 AltStore / SideStore 添加 `altstore.json` 源直接覆盖更新（数据不会丢失）。\n- 遇到任何 Bug 或建议，请直接前往 [GitHub Issues](https://github.com/91vrvd/Coda/issues) 反馈！",
+          "downloadURL": "https://github.com/91vrvd/Coda/releases/download/v1.6.3/Coda-1.6.3-iOS.ipa",
+          "size": 26161311,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ]
+}

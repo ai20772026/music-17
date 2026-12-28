@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-28-v162-mv-crash-fix",
+  "enabled": true,
+  "badge": "紧急修复 · v1.6.2",
+  "title": "不好意思又更新一下 · 修复 MV 闪退（v1.6.2）",
+  "message": "不好意思，又打扰大家更新一下！刚才收到反馈发现了一个在歌曲列表点「播放 MV」会导致闪退的 Bug，现已火速修复并发布 v1.6.2，现在各个入口的 MV 都可以正常播放了，同时也顺手精简移除了 AI 助手让界面更清爽。\n\n✨ 另外如果你想看看作者最近新做的其他 iPhone 离线小软件，也一并放在下面，点按钮就能直接免费下载体验：\n• 青译翻译：iPhone 本地离线翻译，支持画中画译屏、智能镜头与实时语音字幕；\n• 三星计算器：三星风格 iPhone 离线计算器，支持实时历史记录、普通话播报与单位换算。\n\n🐛 使用中遇到任何问题，欢迎随时到 GitHub 反馈，都会第一时间修复！",
+  "ctaTitle": "下载 Coda 苹果版 v1.6.2（iOS / Mac）",
+  "ctaURL": "https://github.com/91vrvd/Coda/releases/tag/v1.6.2",
+  "secondaryCTATitle": "下载青译翻译（iPhone 离线翻译）",
+  "secondaryCTAURL": "https://github.com/91vrvd/qingyi/releases/latest",
+  "dismissTitle": "我知道了",
+  "actions": [
+    {
+      "title": "下载 Coda 苹果版 v1.6.2（iOS / Mac）",
+      "url": "https://github.com/91vrvd/Coda/releases/tag/v1.6.2",
+      "icon": "arrow.down.circle.fill",
+      "style": "primary",
+      "dismissOnTap": false
+    },
+    {
+      "title": "下载青译翻译（iPhone 离线翻译）",
+      "url": "https://github.com/91vrvd/qingyi/releases/latest",
+      "icon": "globe",
+      "style": "secondary",
+      "dismissOnTap": false
+    },
+    {
+      "title": "下载三星计算器（iPhone 离线计算器）",
+      "url": "https://github.com/91vrvd/samsung-calculator-ios/releases/latest",
+      "icon": "plus.forwardslash.minus",
+      "style": "secondary",
+      "dismissOnTap": false
+    },
+    {
+      "title": "下载 Coda Win / 安卓版",
+      "url": "https://github.com/91vrvd/Coda-CrossPlatform/releases/latest",
+      "icon": "desktopcomputer",
+      "style": "subtle",
+      "dismissOnTap": false
+    },
+    {
+      "title": "有问题发给 GitHub（都会修复）",
+      "url": "https://github.com/91vrvd/Coda/issues",
+      "icon": "exclamationmark.bubble.fill",
+      "style": "subtle",
+      "dismissOnTap": false
+    }
+  ],
+  "imageURL": "",
+  "minVersion": "",
+  "maxVersion": "",
+  "expiresAt": "",
+  "showOnce": true
+}
