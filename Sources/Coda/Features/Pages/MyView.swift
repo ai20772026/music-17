@@ -279,12 +279,18 @@ struct MyView: View {
     }
 
     #if os(iOS)
+    // CUSTOM: coda02-port — expose picker progress and cancellation feedback for LXMC imports.
     private func beginLXMCImport() {
         guard !isImportingLXMC else { return }
+        isImportingLXMC = true
         lxmcFilePicker.present([.lxmc, .json, .data], asCopy: true) { result in
+            isImportingLXMC = false
             switch result {
             case .success(let urls):
-                guard let url = urls.first else { return }
+                guard let url = urls.first else {
+                    ToastCenter.shared.show("未选择洛雪歌单文件")
+                    return
+                }
                 Task { await importLXMC(from: url) }
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled {

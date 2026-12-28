@@ -42,6 +42,7 @@ final class CollectionsPage: ObservableObject {
 
 /// 我的收藏 — the saved albums and followed artists of every platform.
 struct CollectionsView: View {
+    private let initialTab: CollectionsPage.Tab?
     private var trackLayout = MusicLibraryTrackLayout()
     private var phoneLayout = PhonePageLayout()
     @State private var hasLoaded = false
@@ -53,6 +54,11 @@ struct CollectionsView: View {
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
+
+    // CUSTOM: coda02-port — support a dedicated album wall without changing the general collections route.
+    init(initialTab: CollectionsPage.Tab? = nil) {
+        self.initialTab = initialTab
+    }
 
     private var isPhone: Bool {
         #if os(iOS)
@@ -82,7 +88,10 @@ struct CollectionsView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onAppear { dropMissingPlatform() }
+        .onAppear {
+            if let initialTab { page.tab = initialTab }
+            dropMissingPlatform()
+        }
         .onChange(of: mode.providers) { _ in dropMissingPlatform() }
         .panelRefresh(key: "collections:\(mode.providers.map { "\($0.rawValue)-\(mode.userID(of: $0) ?? "")" }.joined(separator: ","))") { force in
             await collections.refresh(force: force)
@@ -130,15 +139,20 @@ struct CollectionsView: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.control) {
             HStack(spacing: Theme.Spacing.control) {
-                Picker("收藏类型", selection: $page.tab) {
-                    ForEach(CollectionsPage.Tab.allCases) { tab in
-                        Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+                if initialTab == nil {
+                    Picker("收藏类型", selection: $page.tab) {
+                        ForEach(CollectionsPage.Tab.allCases) { tab in
+                            Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 220)
+                    Spacer(minLength: 0)
+                } else {
+                    Text("收藏的专辑")
+                        .font(Theme.Typography.sectionTitle)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 220)
-                Spacer(minLength: 0)
                 Text(page.tab == .albums ? "\(albums.count) 张专辑" : "\(artists.count) 位歌手")
                     .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)

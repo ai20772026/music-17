@@ -267,6 +267,10 @@ struct NowPlayingView: View {
                     aiStemsFloatingPill
                 }
             }
+            #if os(iOS)
+            // CUSTOM: coda02-port — handle player swipes across the whole screen while preserving taps and scroll gestures.
+            .simultaneousGesture(fullScreenDirectionalGesture, including: .all)
+            #endif
             // Pin to screen width only (NOT height!) so full-screen backdrop extends cleanly
             // edge-to-edge into top/bottom safe areas with zero tab bar bleed-through.
             .frame(width: geo.size.width)
@@ -577,6 +581,39 @@ struct NowPlayingView: View {
         player.showNowPlaying = false
         #endif
     }
+
+    #if os(iOS)
+    private var fullScreenDirectionalGesture: some Gesture {
+        DragGesture(minimumDistance: 36, coordinateSpace: .global)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                let predictedY = dy + value.predictedEndTranslation.height * 0.15
+                if abs(dx) > abs(dy) * 1.2 && abs(dx) > 72 {
+                    if dx > 0 {
+                        guard player.canGoPrevious else { return }
+                        player.previous()
+                    } else {
+                        player.next()
+                    }
+                } else if dy > 72 && dy > abs(dx) * 1.2,
+                          NowPlayingPresentationMetrics.shouldDismiss(
+                            translation: dy,
+                            predictedTranslation: predictedY
+                          ) {
+                    close()
+                } else if dy < -72 && abs(dy) > abs(dx) * 1.2,
+                          NowPlayingPresentationMetrics.shouldOpenLyrics(
+                            translation: dy,
+                            predictedTranslation: predictedY
+                          ) {
+                    playlistTrack = nil
+                    showLyricsOnMobile = true
+                    iPadPanel = .lyrics
+                }
+            }
+    }
+    #endif
 
     private func openTrackDestination(_ destination: Destination) {
         #if os(iOS)
@@ -1380,6 +1417,7 @@ struct NowPlayingView: View {
         return NowPlayingArtworkGesture(
             cardWidth: size,
             allowsTrackSwipes: expanded,
+            allowsDirectionalSwipes: false,
             canGoPrevious: player.canGoPrevious,
             artworkOffset: $portraitArtworkGestureOffset,
             onOpen: {
@@ -2634,6 +2672,7 @@ struct NowPlayingView: View {
         return NowPlayingArtworkSwipe(
             cardWidth: size,
             canGoPrevious: canGoPrevious,
+            allowsTrackSwipes: false,
             onOpen: opensAlbum ? { if let id = album?.id { openTrackDestination(.album(id)) } } : nil,
             onPrevious: { player.previous() },
             onNext: { player.next() }

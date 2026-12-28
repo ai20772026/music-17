@@ -35,6 +35,7 @@ extension EnvironmentValues {
 struct FlowingMixArtwork: View {
     let provider: MusicProvider
     let variant: Int
+    var paletteOverride: [Color]? = nil
     /// Smaller cards keep the featured card's proportions.
     var size = CGSize(width: FeaturedCard.width, height: FeaturedCard.height)
     /// Rounds the artwork itself, so no SwiftUI clip has to enclose the clouds'
@@ -45,7 +46,7 @@ struct FlowingMixArtwork: View {
     @Environment(\.tabVisibility) private var tabVisibility
 
     var body: some View {
-        let palette = provider.palette
+        let palette = paletteOverride ?? provider.palette
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
             if isPageBackground {
@@ -56,7 +57,8 @@ struct FlowingMixArtwork: View {
                     .clipShape(shape)
             }
             // CUSTOM: coda02-port — animate every registered provider palette, including Qishui.
-            MixClouds(provider: provider, variant: variant % 2, reduceMotion: reduceMotion, cornerRadius: cornerRadius, tabVisibility: tabVisibility)
+            MixClouds(provider: provider, palette: palette, variant: variant % 2,
+                      reduceMotion: reduceMotion, cornerRadius: cornerRadius, tabVisibility: tabVisibility)
             if !isPageBackground {
                 LinearGradient(stops: [.init(color: palette[0].opacity(0), location: 0.5), .init(color: palette[2].opacity(0.55), location: 1)],
                                startPoint: .top, endPoint: .bottom)
@@ -72,12 +74,32 @@ struct FlowingMixArtwork: View {
 struct FlowingProviderPageBackground: View {
     let provider: MusicProvider
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(Theme.pageBackgroundEnabledKey) private var customColorEnabled = false
+    @AppStorage(Theme.pageBackgroundColorHexKey) private var customColorHex = "EC4949"
+    @AppStorage("localProfile.pageArtworkEnabled") private var pageArtworkEnabled = false
+    @AppStorage("localProfile.pageArtworkAccentHex") private var pageArtworkAccentHex = ""
+
+    private var paletteOverride: [Color]? {
+        let hex = pageArtworkEnabled && !pageArtworkAccentHex.isEmpty
+            ? pageArtworkAccentHex
+            : (customColorEnabled ? customColorHex : "")
+        let digits = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard digits.count == 6, let rgb = UInt64(digits, radix: 16) else { return nil }
+        let red = Double((rgb >> 16) & 0xFF) / 255
+        let green = Double((rgb >> 8) & 0xFF) / 255
+        let blue = Double(rgb & 0xFF) / 255
+        func shade(_ factor: Double) -> Color {
+            Color(red: min(1, red * factor), green: min(1, green * factor), blue: min(1, blue * factor))
+        }
+        return [shade(1.25), shade(0.9), shade(0.68), shade(0.48)]
+    }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Theme.LikedMusic.background(colorScheme)
-                FlowingMixArtwork(provider: provider, variant: 1, size: geometry.size, isPageBackground: true)
+                FlowingMixArtwork(provider: provider, variant: 1, paletteOverride: paletteOverride,
+                                  size: geometry.size, isPageBackground: true)
                     .opacity(colorScheme == .dark ? 0.58 : 0.28)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -130,6 +152,7 @@ extension View {
 
 private struct MixClouds: PlatformViewRepresentable {
     let provider: MusicProvider
+    let palette: [Color]
     let variant: Int
     let reduceMotion: Bool
     let cornerRadius: CGFloat
@@ -143,8 +166,10 @@ private struct MixClouds: PlatformViewRepresentable {
     func updateUIView(_ view: MixCloudsView, context: Context) { update(view) }
     #endif
 
+    @MainActor
     private func update(_ view: MixCloudsView) {
-        view.update(provider: provider, variant: variant, reduceMotion: reduceMotion, cornerRadius: cornerRadius, tabVisibility: tabVisibility)
+        view.update(provider: provider, palette: palette, variant: variant, reduceMotion: reduceMotion,
+                    cornerRadius: cornerRadius, tabVisibility: tabVisibility)
     }
 }
 
@@ -186,14 +211,23 @@ private struct MixCloud {
         CGRect(x: 0, y: 0, width: size.width + blur * 6, height: size.height + blur * 6)
     }
 
-    @MainActor private static var images: [MusicProvider: [CGImage?]] = [:]
+    private final class ImageSet: NSObject {
+        let images: [CGImage?]
+        init(_ images: [CGImage?]) { self.images = images }
+    }
+
+    @MainActor private static let imageCache: NSCache<NSString, ImageSet> = {
+        let cache = NSCache<NSString, ImageSet>()
+        cache.countLimit = 16
+        return cache
+    }()
 
     /// Pure CoreGraphics radial-gradient soft ellipse — renders in <1ms with zero SwiftUI
     /// `ImageRenderer` or `CIGaussianBlur` main-thread stalls (eliminates 500ms+ home hangs).
     @MainActor
-    static func images(of provider: MusicProvider) -> [CGImage?] {
-        if let images = images[provider] { return images }
-        let palette = provider.palette
+    static func images(of palette: [Color]) -> [CGImage?] {
+        let key = palette.map { Theme.hex(from: $0) }.joined(separator: ":")
+        if let images = imageCache.object(forKey: key as NSString) { return images.images }
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let rendered = all.map { cloud -> CGImage? in
             let scale: CGFloat = 0.25
@@ -237,7 +271,7 @@ private struct MixCloud {
             ctx.restoreGState()
             return ctx.makeImage()
         }
-        images[provider] = rendered
+        imageCache.setObject(ImageSet(rendered), forKey: key as NSString)
         return rendered
     }
 }
@@ -246,6 +280,7 @@ private final class MixCloudsView: PlatformView {
     private let canvas = CALayer()
     private var clouds: [CALayer] = []
     private var provider: MusicProvider?
+    private var paletteKey: String?
     private var variant = 0
     private var reduceMotion = false
     private var cornerRadius: CGFloat = 0
@@ -321,7 +356,9 @@ private final class MixCloudsView: PlatformView {
         #endif
     }
 
-    func update(provider: MusicProvider, variant: Int, reduceMotion: Bool, cornerRadius: CGFloat, tabVisibility: TabVisibility?) {
+    @MainActor
+    func update(provider: MusicProvider, palette: [Color], variant: Int, reduceMotion: Bool,
+                cornerRadius: CGFloat, tabVisibility: TabVisibility?) {
         if cornerRadius != self.cornerRadius {
             self.cornerRadius = cornerRadius
             let host: CALayer? = layer
@@ -330,7 +367,8 @@ private final class MixCloudsView: PlatformView {
             host?.masksToBounds = cornerRadius > 0
             updateRasterization()
         }
-        let artworkChanged = provider != self.provider || variant != self.variant
+        let paletteKey = palette.map { Theme.hex(from: $0) }.joined(separator: ":")
+        let artworkChanged = provider != self.provider || variant != self.variant || paletteKey != self.paletteKey
         let visibilityChanged = tabVisibility !== self.tabVisibility
         guard artworkChanged || reduceMotion != self.reduceMotion || visibilityChanged else { return }
         self.reduceMotion = reduceMotion
@@ -343,8 +381,9 @@ private final class MixCloudsView: PlatformView {
         }
         if artworkChanged {
             self.provider = provider
+            self.paletteKey = paletteKey
             self.variant = variant
-            let images = MixCloud.images(of: provider)
+            let images = MixCloud.images(of: palette)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for (layer, image) in zip(clouds, images) { layer.contents = image }

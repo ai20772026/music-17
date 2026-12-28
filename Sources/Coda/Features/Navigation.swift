@@ -150,6 +150,8 @@ enum SidebarItem: Hashable {
     case daily
     case recents
     case collections
+    // CUSTOM: coda02-port — open saved albums directly from the library's album section.
+    case collectionAlbums
     case cloud
     case playlist(Int)
 }
@@ -305,6 +307,8 @@ struct DestinationsModifier: ViewModifier {
             ListeningReportView()
         case .collections:
             CollectionsView()
+        case .collectionAlbums:
+            CollectionsView(initialTab: .albums)
         case .recentCollections:
             RecentCollectionsView()
         case .librarySection(let section):

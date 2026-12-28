@@ -61,6 +61,9 @@ private struct IOSProviderRecommendationCard: View {
     private var provider: MusicProvider { home.provider }
 
     private var options: [AggregateFeature] {
+        if provider.isBilibiliSearchProvider {
+            return bilibiliOptions + features
+        }
         var result = features
         if let slot = provider.homeDiscoverySlots.first(where: {
             !provider.showsSongRows($0) && $0 != .radios
@@ -90,6 +93,33 @@ private struct IOSProviderRecommendationCard: View {
         return result
     }
 
+    private var bilibiliOptions: [AggregateFeature] {
+        guard provider.supports(.searchSongs) else { return [] }
+        let entries = [
+            ("每日音乐推荐", "sun.max.fill", "每日音乐推荐"),
+            ("宝藏音乐推荐", "sparkles", "宝藏音乐推荐"),
+            ("热门歌曲", "flame.fill", "热门歌曲"),
+            ("宝藏神曲", "music.note", "宝藏神曲"),
+            ("音乐合集", "square.stack.fill", "音乐合集"),
+            ("其他探索", "magnifyingglass", "音乐")
+        ]
+        return entries.map { title, _, query in
+            AggregateFeature(
+                id: "bilibili-search:\(provider.rawValue):\(query)",
+                provider: provider,
+                coverURL: nil,
+                headline: title,
+                caption: String(localized: "视频搜索"),
+                detail: provider.name,
+                action: .open(.searchKind(SearchKindRoute(
+                    query: query,
+                    kind: .songs,
+                    source: .platform(provider)
+                )))
+            )
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.control) {
             Text(provider.name)
@@ -97,13 +127,20 @@ private struct IOSProviderRecommendationCard: View {
                 .lineLimit(1)
 
             if options.isEmpty {
-                VStack(spacing: Theme.Spacing.small) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        SkeletonView(cornerRadius: Theme.Radius.standard)
-                            .frame(height: 44)
+                if provider.isBilibiliSearchProvider {
+                    Text("该插件尚未提供视频搜索能力")
+                        .font(Theme.Typography.secondary)
+                        .foregroundStyle(.white.opacity(0.82))
+                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                } else {
+                    VStack(spacing: Theme.Spacing.small) {
+                        ForEach(0..<4, id: \.self) { _ in
+                            SkeletonView(cornerRadius: Theme.Radius.standard)
+                                .frame(height: 44)
+                        }
                     }
+                    .accessibilityLabel("正在加载推荐")
                 }
-                .accessibilityLabel("正在加载推荐")
             } else {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
                           spacing: Theme.Spacing.small) {
@@ -113,7 +150,8 @@ private struct IOSProviderRecommendationCard: View {
                 }
             }
 
-            if provider.supports(.topArtists) {
+            if provider.supports(.topArtists) ||
+                (provider.isBilibiliSearchProvider && provider.supports(.searchArtists)) {
                 recommendedArtistsEntry
             }
         }
@@ -135,7 +173,14 @@ private struct IOSProviderRecommendationCard: View {
     }
 
     private var recommendedArtistsEntry: some View {
-        NavigationLink(value: Destination.aggregate(.artists(provider))) {
+        let destination: Destination = provider.isBilibiliSearchProvider
+            ? .searchKind(SearchKindRoute(
+                query: "推荐音乐UP主",
+                kind: .artists,
+                source: .platform(provider)
+            ))
+            : .aggregate(.artists(provider))
+        return NavigationLink(value: destination) {
             HStack {
                 Text("推荐歌手")
                     .font(Theme.Typography.secondary.weight(.semibold))

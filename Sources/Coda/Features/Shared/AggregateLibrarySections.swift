@@ -497,8 +497,10 @@ struct AggregateLibrarySections: View {
     private var platformNamesIndex: some View {
         VStack(spacing: 0) {
             ForEach(mode.providers) { provider in
+                // CUSTOM: coda02-port — identify each platform in the names-only iOS library index.
                 NavigationLink(value: Destination.platformPlaylists(provider)) {
-                    HStack {
+                    HStack(spacing: Theme.Spacing.small) {
+                        PlatformMark(provider: provider, size: 20)
                         Text(provider.name)
                             .font(Theme.Typography.sectionTitle.weight(.medium))
                             .foregroundStyle(.primary)
@@ -1025,7 +1027,8 @@ struct AggregateLibrarySections: View {
     /// The latest saves; the header opens the whole wall.
     private var albumSection: some View {
         VStack(alignment: .leading, spacing: sectionSpacing) {
-            SectionHeader(title: "收藏的专辑", subtitle: "\(collections.albums.count)") { openDestination(.collections) }
+            // CUSTOM: coda02-port — the album section opens a dedicated saved-albums page.
+            SectionHeader(title: "收藏的专辑", subtitle: "\(collections.albums.count)") { openDestination(.collectionAlbums) }
                 .padding(.horizontal, inset)
             HomeCoverShelf(items: Array(collections.albums.prefix(24)), cardWidth: Theme.Layout.cardSize, rows: 1) { album in
                 Button { openDestination(.album(album.shown.id)) } label: {

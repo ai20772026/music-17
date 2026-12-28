@@ -28,6 +28,9 @@ struct ExploreView: View {
     }
 
     private func providerSection(_ provider: MusicProvider) -> some View {
+        if provider.isBilibiliSearchProvider {
+            return AnyView(bilibiliSection(provider))
+        }
         let playlistSlots = provider.homeDiscoverySlots.filter {
             !provider.showsSongRows($0) && $0 != .radios
         }
@@ -45,7 +48,7 @@ struct ExploreView: View {
             recommendationDestination = .providerPlaylistCategories(provider)
         }
 
-        return VStack(alignment: .leading, spacing: Theme.Spacing.control) {
+        return AnyView(VStack(alignment: .leading, spacing: Theme.Spacing.control) {
             Text(provider.name)
                 .font(Theme.Typography.sectionTitle)
                 .lineLimit(1)
@@ -71,6 +74,67 @@ struct ExploreView: View {
                 .strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
         }
         .accessibilityIdentifier("explore-provider-\(provider.rawValue)")
+        )
+    }
+
+    private func bilibiliSection(_ provider: MusicProvider) -> some View {
+        let canSearchVideos = provider.supports(.searchSongs)
+        return AnyView(VStack(alignment: .leading, spacing: Theme.Spacing.control) {
+            Text(provider.name)
+                .font(Theme.Typography.sectionTitle)
+                .lineLimit(1)
+
+            HStack(spacing: Theme.Spacing.control) {
+                if canSearchVideos {
+                    browseCard(
+                        "推荐歌单",
+                        icon: "sparkles",
+                        destination: .searchKind(SearchKindRoute(
+                            query: "推荐歌单",
+                            kind: .songs,
+                            source: .platform(provider)
+                        ))
+                    )
+                }
+                browseCard(
+                    "其他歌单",
+                    icon: "music.note.list",
+                    destination: .providerPlaylistCategories(provider)
+                )
+                if provider.supports(.toplists) {
+                    browseCard("排行榜", icon: "chart.bar", destination: .providerToplists(provider))
+                } else if canSearchVideos {
+                    browseCard(
+                        "排行榜",
+                        icon: "chart.bar",
+                        destination: .searchKind(SearchKindRoute(
+                            query: "音乐排行榜",
+                            kind: .songs,
+                            source: .platform(provider)
+                        ))
+                    )
+                }
+            }
+            if !canSearchVideos && !provider.supports(.toplists)
+                && !provider.supports(.searchPlaylists) {
+                Text("该插件尚未提供视频搜索或排行榜能力")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.white.opacity(0.82))
+            }
+        }
+        .padding(Theme.Spacing.component)
+        .foregroundStyle(.white)
+        .background {
+            GeometryReader { geometry in
+                MusicAccountCardBackground(style: .flowing(provider), size: geometry.size)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                .strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
+        }
+        .accessibilityIdentifier("explore-bilibili-\(provider.rawValue)"))
     }
 
     private func browseCard(_ title: LocalizedStringKey, icon: String, destination: Destination) -> some View {

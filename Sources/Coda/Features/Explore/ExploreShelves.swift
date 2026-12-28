@@ -207,6 +207,7 @@ struct ProviderPlaylistCategoriesView: View {
             }
         }
         .navigationTitle("其他歌单")
+        .background { FlowingProviderPageBackground(provider: provider) }
         .accessibilityIdentifier("provider-playlist-category-picker-\(provider.rawValue)")
         .task { await catalog.load() }
     }
@@ -262,6 +263,7 @@ struct ProviderPlaylistCategoryView: View {
             }
         }
         .navigationTitle(LocalizedStringKey(title))
+        .background { FlowingProviderPageBackground(provider: provider) }
         .task(id: ExploreCategoryModel.refreshKey(of: category)) { await model.refresh(category) }
     }
 }

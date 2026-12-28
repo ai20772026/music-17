@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// The now-playing artwork card that skips tracks with a horizontal swipe:
+/// The now-playing artwork card that can skip tracks with a horizontal swipe:
 /// left for the next song, right for the previous one. A tap still opens the
 /// album. The card follows the finger, flies out on a committed swipe and the
 /// new song's card slides in from the other side.
@@ -10,9 +10,11 @@ import UIKit
 /// The gestures are UIKit recognizers rather than a SwiftUI `DragGesture`:
 /// the pan only begins when the drag is mostly horizontal, so a vertical drag
 /// started on the cover still reaches the sheet's own swipe-to-dismiss.
+// CUSTOM: coda02-port — allow the full player surface to own directional swipes without disabling artwork taps.
 struct NowPlayingArtworkSwipe<Content: View>: View {
     let cardWidth: CGFloat
     let canGoPrevious: Bool
+    var allowsTrackSwipes = true
     let onOpen: (() -> Void)?
     let onPrevious: () -> Void
     let onNext: () -> Void
@@ -27,6 +29,7 @@ struct NowPlayingArtworkSwipe<Content: View>: View {
             .overlay {
                 ArtworkSwipeGestureSurface(
                     isEnabled: !isSettling,
+                    allowsSwipe: allowsTrackSwipes,
                     onTap: onOpen,
                     onChanged: dragChanged,
                     onEnded: dragEnded
@@ -89,6 +92,7 @@ struct NowPlayingArtworkSwipe<Content: View>: View {
 /// Tap and horizontal pan recognizers over the artwork card.
 private struct ArtworkSwipeGestureSurface: UIViewRepresentable {
     var isEnabled: Bool
+    var allowsSwipe: Bool
     var onTap: (() -> Void)?
     var onChanged: (CGFloat) -> Void
     var onEnded: (CGFloat, CGFloat) -> Void
@@ -142,17 +146,18 @@ private struct ArtworkSwipeGestureSurface: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let pan = gesture as? UIPanGestureRecognizer else { return true }
-            guard parent.isEnabled else { return false }
+            guard parent.isEnabled, parent.allowsSwipe else { return false }
             let velocity = pan.velocity(in: nil)
             return abs(velocity.x) > abs(velocity.y) * 1.2
         }
     }
 }
 
-// CUSTOM: coda02-port — artwork gestures dismiss, reveal lyrics, and swipe between tracks.
+// CUSTOM: coda02-port — artwork taps remain active when full-screen player gestures handle directional swipes.
 struct NowPlayingArtworkGesture<Content: View>: View {
     let cardWidth: CGFloat
     let allowsTrackSwipes: Bool
+    var allowsDirectionalSwipes = true
     let canGoPrevious: Bool
     @Binding var artworkOffset: CGSize
     let onOpen: () -> Void
@@ -171,6 +176,7 @@ struct NowPlayingArtworkGesture<Content: View>: View {
                 ArtworkDirectionalGestureSurface(
                     isEnabled: !isSettling,
                     allowsTrackSwipes: allowsTrackSwipes,
+                    allowsDirectionalSwipes: allowsDirectionalSwipes,
                     onTap: onOpen,
                     onSwipeUp: onSwipeUp,
                     onChanged: dragChanged,
@@ -289,6 +295,7 @@ struct NowPlayingArtworkGesture<Content: View>: View {
 private struct ArtworkDirectionalGestureSurface: UIViewRepresentable {
     var isEnabled: Bool
     var allowsTrackSwipes: Bool
+    var allowsDirectionalSwipes: Bool
     var onTap: () -> Void
     var onSwipeUp: () -> Void
     var onChanged: (CGFloat, CGFloat) -> Void
@@ -341,7 +348,8 @@ private struct ArtworkDirectionalGestureSurface: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-            guard let pan = gesture as? UIPanGestureRecognizer, parent.isEnabled else { return false }
+            guard let pan = gesture as? UIPanGestureRecognizer,
+                  parent.isEnabled, parent.allowsDirectionalSwipes else { return false }
             let velocity = pan.velocity(in: nil)
             let isHorizontalSwipe = parent.allowsTrackSwipes
                 && abs(velocity.x) > abs(velocity.y) * 1.2

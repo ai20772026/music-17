@@ -64,7 +64,12 @@ final class FilePicker: ObservableObject {
         let delegate = PickerDelegate { [weak self] urls in
             guard let self else { return }
             self.pickerDelegate = nil
-            if let urls { self.finish(.success(urls)) } else { self.request = nil }
+            if let urls {
+                self.finish(.success(urls))
+            } else {
+                // CUSTOM: coda02-port — deliver cancellation so import UI state cannot remain stuck.
+                self.finish(.failure(CocoaError(.userCancelled)))
+            }
         }
         pickerDelegate = delegate
         picker.delegate = delegate
@@ -91,7 +96,9 @@ final class FilePicker: ObservableObject {
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            MainActor.assumeIsolated { onFinish(nil) }
+            MainActor.assumeIsolated {
+                onFinish(nil)
+            }
         }
     }
     #endif

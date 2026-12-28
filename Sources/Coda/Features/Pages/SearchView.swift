@@ -756,7 +756,8 @@ struct SearchView: View {
     }
 }
 
-private extension MusicProvider {
+// CUSTOM: coda02-port — identify an installed Bilibili provider for its video/UP search presentation.
+extension MusicProvider {
     var isBilibiliSearchProvider: Bool {
         let identity = "\(rawValue) \(name) \(shortName)".lowercased()
         return identity.contains("bili") || identity.contains("哔哩") || shortName == "比站"
