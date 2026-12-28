@@ -174,8 +174,9 @@ enum PlaybackSourceResolver {
         let goal = QualityRace.Goal.current
         let wanted = goal.wanted
         let mode = SettingsManager.shared.playbackSourceMode
+        let sourceMode = track.requiresOriginSource ? "origin" : mode.rawValue
         // Honor a remembered manual high-quality source choice for this track in `.auto` mode (#29).
-        if mode == .auto, known == nil, excluded.isEmpty,
+        if !track.requiresOriginSource, mode == .auto, known == nil, excluded.isEmpty,
            SettingsManager.shared.preferHighestQualityOverSpeed,
            let saved = TrackSourcePreferenceStore.shared.preference(for: track) {
             if let remembered = await resolveRememberedPreference(saved, for: track, wanted: wanted) {
@@ -184,20 +185,44 @@ enum PlaybackSourceResolver {
             }
         }
         let start = Date()
-        PlaybackDiagnostics.note("resolve start \(PlaybackDiagnostics.name(track)) mode=\(mode.rawValue) wanted=\(wanted.rawValue)"
+        PlaybackDiagnostics.note("resolve start \(PlaybackDiagnostics.name(track)) mode=\(sourceMode) wanted=\(wanted.rawValue)"
             + "\(goal.strict ? " strict" : "")\(goal.spatial ? " spatial" : "") "
             + "excluded=\(excluded.map(\.rawValue).sorted()) known=\(known.map { $0.error == nil ? "ok" : "failed" } ?? "none") "
             + "purpose=\(purpose == .playback ? "playback" : "prefetch")")
         var resolution: Resolution
-        switch mode {
-        case .custom:
-            // An encrypted file arrives decrypted (`AudioSourceResolver`).
-            resolution = await resolveCustom(track, excluding: excluded, wanted: wanted)
-        case .official:
-            resolution = await resolveRace(track, official: known, excluding: excluded.union([.custom]),
-                                           purpose: purpose, goal: goal)
-        case .auto:
-            resolution = await resolveRace(track, official: known, excluding: excluded, purpose: purpose, goal: goal)
+        if track.requiresOriginSource {
+            // CUSTOM: coda02-port — LXMC imports use only the provider encoded in the playlist.
+            let ownAnswer: Official
+            if let known {
+                ownAnswer = known
+            } else {
+                ownAnswer = await Self.official(track)
+            }
+            let ownURL = ownAnswer.data?.url.flatMap { track.playbackURL($0) }
+            if let ownURL, ownAnswer.data?.freeTrialInfo == nil {
+                resolution = Resolution(url: ownURL, data: ownAnswer.data,
+                                        failure: PlaybackFailure(platform: platformName(track)),
+                                        official: ownAnswer)
+            } else {
+                resolution = Resolution(
+                    failure: PlaybackFailure(
+                        platform: platformName(track),
+                        official: reason(ownAnswer, url: ownURL, track: track)
+                    ),
+                    official: ownAnswer
+                )
+            }
+        } else {
+            switch mode {
+            case .custom:
+                // An encrypted file arrives decrypted (`AudioSourceResolver`).
+                resolution = await resolveCustom(track, excluding: excluded, wanted: wanted)
+            case .official:
+                resolution = await resolveRace(track, official: known, excluding: excluded.union([.custom]),
+                                               purpose: purpose, goal: goal)
+            case .auto:
+                resolution = await resolveRace(track, official: known, excluding: excluded, purpose: purpose, goal: goal)
+            }
         }
         // A platform's own encrypted file (e.g. QQ Music's mflac, Qishui's
         // encrypted MP4, Bodian's mflac): QMC and fast-start Qishui streams
@@ -211,7 +236,7 @@ enum PlaybackSourceResolver {
                 resolution.failure.official = reason
                 resolution.url = nil
                 resolution.data = nil
-                if !Task.isCancelled, mode != .custom {
+                if !Task.isCancelled, mode != .custom, !track.requiresOriginSource {
                     var nextExcluded = excluded
                     if let ownID = AudioSourceID(platform: track.provider) { nextExcluded.insert(ownID) }
                     let retry = await resolveRace(track, official: Official(error: error),

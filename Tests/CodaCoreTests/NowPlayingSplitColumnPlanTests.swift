@@ -78,6 +78,17 @@ struct NowPlayingSplitColumnPlanTests {
         #expect(iPad.showsVolume)
     }
 
+    @Test func iOSStylePlanOmitsVolumeRowAndItsGap() {
+        let plan = NowPlayingSplitColumnPlan(
+            size: .init(width: 1180, height: 820),
+            showsVolume: false
+        )
+        #expect(!plan.showsVolume)
+        #expect(plan.volumeHeight == 0)
+        #expect(plan.transportGap == 0)
+        #expect(abs(plan.totalHeight - plan.geometry.contentHeight) < 1)
+    }
+
     /// The previous layout: fixed controls and one spacer above the footer.
     static func legacy(size: CGSize) -> (geometry: NowPlayingSplitGeometry, cover: CGFloat, footerGap: CGFloat) {
         let reserved: CGFloat = 32 + 56 + 12 + 52 + 12 + 64 + 25 + 32 + 2 + 44

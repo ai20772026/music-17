@@ -479,7 +479,11 @@ struct AggregateLibrarySections: View {
             playlistSection
         }
         if (platformNamesOnly || layout == .merged) && account.isLoggedIn(on: .netease) {
-            NeteasePodcastLibraryShelf(inset: inset)
+            if platformNamesOnly {
+                NeteasePodcastLibraryIndexRow(inset: inset)
+            } else {
+                NeteasePodcastLibraryShelf(inset: inset)
+            }
         }
         #else
         playlistSection

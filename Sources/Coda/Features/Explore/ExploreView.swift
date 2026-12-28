@@ -37,8 +37,12 @@ struct ExploreView: View {
         let recommendationDestination: Destination
         if let slot = playlistSlots.first {
             recommendationDestination = .aggregate(AggregatePage.discovery(provider, slot))
+        } else if let shelf = (provider.platform as? any PlatformExplore)?.exploreShelves.first(where: {
+            $0.feed == .recommended || $0.tier == .recommended
+        }) {
+            recommendationDestination = .providerPlaylistCategory(provider, shelf.title, shelf.feed)
         } else {
-            recommendationDestination = .platformPlaylists(provider)
+            recommendationDestination = .providerPlaylistCategories(provider)
         }
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.control) {
@@ -48,7 +52,7 @@ struct ExploreView: View {
 
             HStack(spacing: Theme.Spacing.control) {
                 browseCard(recommendationTitle, icon: "sparkles", destination: recommendationDestination)
-                browseCard("其他歌单", icon: "music.note.list", destination: .platformPlaylists(provider))
+                browseCard("其他歌单", icon: "music.note.list", destination: .providerPlaylistCategories(provider))
                 if provider.supports(.toplists) {
                     browseCard("排行榜", icon: "chart.bar", destination: .providerToplists(provider))
                 }

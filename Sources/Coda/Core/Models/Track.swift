@@ -43,6 +43,8 @@ struct Track: Codable, Hashable, Identifiable {
     let name: String
     let platformSong: ProviderSong?
     let localID: String?
+    // CUSTOM: coda02-port — LXMC imports can require their declared source instead of racing other providers.
+    let requiresOriginSource: Bool
     let artists: [ArtistRef]
     let album: AlbumRef
     let durationMS: Int
@@ -67,7 +69,7 @@ struct Track: Codable, Hashable, Identifiable {
     var identityKey: String { localID.map { "local-\($0)" } ?? platformSong?.identityKey ?? "netease-\(id)" }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, platformSong, localID
+        case id, name, platformSong, localID, requiresOriginSource
         case ar, artists
         case al, album
         case dt, duration
@@ -75,11 +77,13 @@ struct Track: Codable, Hashable, Identifiable {
         case tns, fee, mv, no, cd, noCopyrightRcmd, pc, privilege
     }
 
-    init(id: Int, song: ProviderSong, artists: [ArtistRef], album: AlbumRef) {
+    init(id: Int, song: ProviderSong, artists: [ArtistRef], album: AlbumRef,
+         requiresOriginSource: Bool = false) {
         self.id = id
         name = song.name
         platformSong = song
         localID = nil
+        self.requiresOriginSource = requiresOriginSource
         self.artists = artists
         self.album = album
         durationMS = Int(song.duration * 1000)
@@ -99,6 +103,7 @@ struct Track: Codable, Hashable, Identifiable {
         self.name = name
         platformSong = nil
         self.localID = localID
+        requiresOriginSource = false
         self.artists = artists
         self.album = album
         self.durationMS = max(0, durationMS)
@@ -157,6 +162,7 @@ struct Track: Codable, Hashable, Identifiable {
         name = (try? c.decode(String.self, forKey: .name)) ?? ""
         platformSong = try c.decodeIfPresent(ProviderSong.self, forKey: .platformSong)
         localID = try c.decodeIfPresent(String.self, forKey: .localID)
+        requiresOriginSource = (try? c.decode(Bool.self, forKey: .requiresOriginSource)) ?? false
         let kugouRefs = platformSong.flatMap { $0.source == .kugou ? Self.legacyKugouCredits(of: $0) : nil }
         artists = kugouRefs?.0 ?? (try? c.decode([ArtistRef].self, forKey: .ar))
             ?? (try? c.decode([ArtistRef].self, forKey: .artists)) ?? []
@@ -184,6 +190,7 @@ struct Track: Codable, Hashable, Identifiable {
         try c.encode(name, forKey: .name)
         try c.encodeIfPresent(platformSong, forKey: .platformSong)
         try c.encodeIfPresent(localID, forKey: .localID)
+        if requiresOriginSource { try c.encode(true, forKey: .requiresOriginSource) }
         try c.encode(artists, forKey: .ar)
         try c.encode(album, forKey: .al)
         try c.encode(durationMS, forKey: .dt)

@@ -353,7 +353,6 @@ struct IOSMiniPlayerBar: View {
             content
                 .blocksTouchPassThrough(in: Capsule())
                 .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true, isZoomSource: transitionNamespace != nil))
-                .modifier(MiniPlayerZoomSource(namespace: transitionNamespace))
         } else {
             content
         }
@@ -391,15 +390,6 @@ struct IOSMiniPlayerBar: View {
         .padding(.trailing, presentation.isInline ? 8 : 16)
         .padding(.vertical, presentation.isInline ? 3 : 6)
         .frame(maxWidth: .infinity, maxHeight: presentation.drawsBackground ? .infinity : nil)
-        #if os(iOS)
-        // CUSTOM: coda02-port — a slim, directly scrubbable progress line sits under the full mini-player layout.
-        .overlay(alignment: .bottom) {
-            if !presentation.isInline && player.hasCurrentTrack {
-                IOSMiniPlayerProgressLine()
-                    .padding(.horizontal, 16)
-            }
-        }
-        #endif
         .animation(nil, value: presentation.isInline)
     }
 
@@ -416,13 +406,9 @@ struct IOSMiniPlayerBar: View {
             }
         }()
         return HStack(spacing: presentation.isInline ? 8 : 10) {
-            CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
-                .frame(
-                    width: artworkSize,
-                    height: artworkSize
-                )
-                .clipShape(RoundedRectangle(cornerRadius: presentation.isInline ? 6 : Theme.Radius.small, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+            // CUSTOM: coda02-port — use Coda-02's rotating cover with its circular playback-progress ring.
+            MiniPlayerArtwork(size: artworkSize)
+                .modifier(MiniPlayerZoomSource(namespace: transitionNamespace, artworkSize: artworkSize))
 
             BottomBarLiveTrackLabels(
                 title: titleText,
@@ -657,8 +643,13 @@ struct LandscapeChromeBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var leadingItems: [LandscapeShortcut] {
+        #if os(iOS)
+        // CUSTOM: coda02-port — iOS landscape always shows the five fixed tabs, independent of the legacy custom-navigation preference.
+        return LandscapeShortcut.leading
+        #else
         guard customNavigation else { return [.tab(.home), .tab(.search), .tab(.library)] }
         return NavigationPreferences.tabs(tabOrder).map { .tab($0) }
+        #endif
     }
 
     private var shown: LandscapeShortcut? { chosen ?? current }
@@ -1125,11 +1116,83 @@ struct WideTopChromeBar: View {
 
 private struct MiniPlayerZoomSource: ViewModifier {
     let namespace: Namespace.ID?
+    let artworkSize: CGFloat
     func body(content: Content) -> some View {
         #if os(iOS)
-        if let namespace { content.nowPlayingTransitionSource(in: namespace) } else { content }
+        if #available(iOS 18.0, *) {
+            if let namespace {
+                content.nowPlayingArtworkTransitionSource(in: namespace, size: artworkSize)
+            } else {
+                content
+            }
+        } else {
+            content.modifier(NowPlayingZoomSourceReporter(cornerRadius: artworkSize / 2))
+        }
         #else
         content
         #endif
+    }
+}
+
+// CUSTOM: coda02-port — Coda-02 mini-player artwork rotation and circular playback progress.
+private struct MiniPlayerArtworkRotation {
+    private(set) var completedDegrees = 0.0
+    private var startedAt: Date?
+
+    mutating func setPlaying(_ isPlaying: Bool, at date: Date) {
+        if isPlaying {
+            guard startedAt == nil else { return }
+            startedAt = date
+        } else {
+            guard let startedAt else { return }
+            completedDegrees = angle(at: date)
+            self.startedAt = nil
+        }
+    }
+
+    func angle(at date: Date) -> Double {
+        let elapsed = startedAt.map { max(0, date.timeIntervalSince($0)) } ?? 0
+        return (completedDegrees + elapsed * 18).truncatingRemainder(dividingBy: 360)
+    }
+}
+
+private struct MiniPlayerArtwork: View {
+    @EnvironmentObject private var player: PlayerService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var clock = PlayerService.shared.clock
+    @State private var rotation = MiniPlayerArtworkRotation()
+
+    let size: CGFloat
+
+    private var shouldRotate: Bool { player.isPlaying && !reduceMotion }
+
+    private var progress: Double {
+        guard player.duration.isFinite, player.duration > 0 else { return 0 }
+        return min(1, max(0, clock.progress / player.duration))
+    }
+
+    var body: some View {
+        let ringWidth = max(1.4, size * 0.055)
+        ZStack {
+            Circle()
+                .stroke(.primary.opacity(0.18), lineWidth: ringWidth)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: ringWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !shouldRotate)) { timeline in
+                CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
+                    .frame(width: max(0, size - ringWidth * 4), height: max(0, size - ringWidth * 4))
+                    .clipShape(Circle())
+                    .rotationEffect(.degrees(rotation.angle(at: timeline.date)))
+            }
+        }
+        .frame(width: size, height: size)
+        .onAppear { rotation.setPlaying(shouldRotate, at: Date()) }
+        .onChange(of: shouldRotate) { isPlaying in
+            rotation.setPlaying(isPlaying, at: Date())
+        }
+        .accessibilityHidden(true)
     }
 }

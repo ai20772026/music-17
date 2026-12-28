@@ -14,16 +14,19 @@ struct ProfileDetailLayout: DynamicProperty {
 struct ProfileDetailPage<Content: View>: View {
     var artworkBackdropURL: String?
     var usesArtworkBackdrop: Bool
+    var usesArtworkWash: Bool
     var ignoresTopSafeArea: Bool
     @ViewBuilder var content: () -> Content
     private var layout = ProfileDetailLayout()
     @Environment(\.colorScheme) private var colorScheme
 
     init(artworkBackdropURL: String? = nil, usesArtworkBackdrop: Bool = false,
+         usesArtworkWash: Bool = false,
          ignoresTopSafeArea: Bool = false,
          @ViewBuilder content: @escaping () -> Content) {
         self.artworkBackdropURL = artworkBackdropURL
         self.usesArtworkBackdrop = usesArtworkBackdrop
+        self.usesArtworkWash = usesArtworkWash
         self.ignoresTopSafeArea = ignoresTopSafeArea
         self.content = content
     }
@@ -39,7 +42,8 @@ struct ProfileDetailPage<Content: View>: View {
         .ignoresSafeArea(edges: ignoresTopSafeArea ? .top : [])
         #endif
         .modifier(DetailArtworkBackground(artworkURL: artworkBackdropURL,
-                                         enabled: usesArtworkBackdrop))
+                                         enabled: usesArtworkBackdrop,
+                                         usesArtworkWash: usesArtworkWash))
     }
 }
 

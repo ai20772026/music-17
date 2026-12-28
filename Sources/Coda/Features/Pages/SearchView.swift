@@ -5,9 +5,9 @@ final class SearchViewModel: ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
         case all = "综合"
         case songs = "单曲"
-        case artists = "歌手"
-        case albums = "专辑"
         case playlists = "歌单"
+        case albums = "专辑"
+        case artists = "歌手"
 
         var id: String { rawValue }
     }
@@ -382,6 +382,10 @@ struct SearchView: View {
                                 ? String(localized: "探索")
                                 : String(localized: "搜索：\(searchText)"))
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
+        .onChange(of: session.scope) { scope in
+            guard case .platform(let provider) = scope, provider.isBilibiliSearchProvider else { return }
+            session.model(aggregating: true).tab = .songs
+        }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(suggestionsEnabled):\(searchText)") {
             searchKeywords = []
             let provider = MusicProviderContext.shared.current
@@ -543,7 +547,8 @@ struct SearchView: View {
                 }
                 #endif
                 if !searchableProviders.isEmpty { scopePicker }
-                SearchTabPicker(model: searchModel, selectedColor: searchAccentColor, tabs: searchableSearchTabs)
+                SearchTabPicker(model: searchModel, selectedColor: searchAccentColor,
+                                tabs: searchableSearchTabs, title: searchTabTitle)
                 if suggestionsEnabled, MusicProviderContext.shared.current.supports(.searchSuggestions) {
                     keywordChips
                         .accessibilityElement(children: .contain)
@@ -713,8 +718,22 @@ struct SearchView: View {
                 ? [MusicProviderContext.shared.current]
                 : searchableProviders
         }
+        if case .platform(let provider) = session.scope, provider.isBilibiliSearchProvider {
+            return [.songs, .artists].filter { SearchViewModel.supports($0, provider: provider) }
+        }
         return SearchViewModel.Tab.allCases.filter { tab in
             tab == .all || providers.contains { SearchViewModel.supports(tab, provider: $0) }
+        }
+    }
+
+    private func searchTabTitle(_ tab: SearchViewModel.Tab) -> String {
+        guard case .platform(let provider) = session.scope, provider.isBilibiliSearchProvider else {
+            return tab.rawValue
+        }
+        switch tab {
+        case .songs: return String(localized: "视频")
+        case .artists: return String(localized: "UP 主")
+        case .all, .albums, .playlists: return tab.rawValue
         }
     }
 
@@ -737,16 +756,24 @@ struct SearchView: View {
     }
 }
 
+private extension MusicProvider {
+    var isBilibiliSearchProvider: Bool {
+        let identity = "\(rawValue) \(name) \(shortName)".lowercased()
+        return identity.contains("bili") || identity.contains("哔哩") || shortName == "比站"
+    }
+}
+
 private struct SearchTabPicker: View {
     @ObservedObject var model: SearchViewModel
     let selectedColor: Color
     let tabs: [SearchViewModel.Tab]
+    let title: (SearchViewModel.Tab) -> String
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Spacing.small) {
                 ForEach(tabs) { tab in
-                    SearchOptionChip(title: tab.rawValue, selected: model.tab == tab, color: selectedColor) {
+                    SearchOptionChip(title: title(tab), selected: model.tab == tab, color: selectedColor) {
                         model.tab = tab
                     }
                 }

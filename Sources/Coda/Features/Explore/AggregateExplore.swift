@@ -59,6 +59,16 @@ final class ExploreCatalog: ObservableObject {
 
     func category(titled title: String) -> ExploreCategory? { categories.first { $0.title == title } }
 
+    // CUSTOM: coda02-port — keep the platform picker scoped to one provider's non-recommendation feeds.
+    func otherCategories(of provider: MusicProvider) -> [ExploreCategory] {
+        guard let explore = provider.platform as? any PlatformExplore else { return [] }
+        var seen = Set<String>()
+        return explore.exploreShelves.compactMap { shelf in
+            guard shelf.tier != .recommended, seen.insert(shelf.title).inserted else { return nil }
+            return ExploreCategory(title: shelf.title, sources: [.init(provider: provider, feed: shelf.feed)])
+        }
+    }
+
     /// Without the answer a platform still takes part in 「推荐歌单」; the next visit asks again.
     func load() async {
         for provider in Self.providers {

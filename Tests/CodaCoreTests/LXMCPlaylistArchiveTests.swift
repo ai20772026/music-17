@@ -27,6 +27,17 @@ struct LXMCPlaylistArchiveTests {
         #expect(!track.isLocalOnly)
         #expect(track.platformSong?.source == .netease)
         #expect(track.platformSong?.id == 12345)
+        #expect(track.requiresOriginSource)
+
+        let encoded = try JSONEncoder().encode(track)
+        let restored = try JSONDecoder().decode(Track.self, from: encoded)
+        #expect(restored.requiresOriginSource)
+
+        var legacyObject = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyObject.removeValue(forKey: "requiresOriginSource")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyObject)
+        let legacyTrack = try JSONDecoder().decode(Track.self, from: legacyData)
+        #expect(!legacyTrack.requiresOriginSource)
         #expect(track.durationMS == 180_000)
     }
 

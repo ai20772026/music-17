@@ -2,6 +2,35 @@ import SwiftUI
 
 // MARK: - Library Embedded Shelf (NetEase Platform)
 
+// CUSTOM: coda02-port — the iOS library index opens podcast collections on a separate page.
+struct NeteasePodcastLibraryIndexRow: View {
+    var inset: CGFloat = Theme.Layout.contentInset
+    @Environment(\.openDestination) private var openDestination
+
+    var body: some View {
+        Button {
+            openDestination(.neteasePodcasts)
+        } label: {
+            HStack(spacing: Theme.Spacing.small) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .foregroundStyle(MusicProvider.netease.palette[0])
+                Text("网易云播客")
+                    .font(Theme.Typography.sectionTitle.weight(.medium))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, inset)
+        .accessibilityIdentifier("library-netease-podcasts")
+    }
+}
+
 /// Compact NetEase personal podcast shelf embedded directly inside the NetEase library area.
 struct NeteasePodcastLibraryShelf: View {
     @AppStorage(HostFeature.podcastLibrary.key) private var podcastsEnabled = true

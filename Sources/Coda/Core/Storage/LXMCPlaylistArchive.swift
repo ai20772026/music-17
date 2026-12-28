@@ -28,7 +28,8 @@ struct LXMCTrackReference {
         let duration = max(0, durationMS ?? 0)
 
         if let song = providerSong(title: title, album: albumName, coverURL: coverURL, duration: duration) {
-            return Track(id: song.id, song: song, artists: artistRefs, album: album)
+            return Track(id: song.id, song: song, artists: artistRefs, album: album,
+                         requiresOriginSource: true)
         }
         let isLocalReference = source?.lowercased() == "local" && rawIdentifier != nil
         guard !artistNames.isEmpty || sourceIdentifier != nil || isLocalReference else { return nil }

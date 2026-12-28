@@ -1221,8 +1221,6 @@ public struct IOSMainWindow: View {
             #endif
         }
         .scrollContentBackground(CustomBackgroundStore.shared.isActive && !isPhoneLandscape ? .hidden : .automatic)
-        // CUSTOM: coda02-port — one animated backdrop behind the complete tab stack avoids per-destination render duplication.
-        .coda02FlowingPageBackground()
         .modifier(MiniPlayerAccessoryModifier(
             transitionNamespace: nowPlayingTransition,
             isEnabled: !isPhoneLandscape && !usesCustomBottomBar
@@ -1519,8 +1517,13 @@ public struct IOSMainWindow: View {
         let isVisible = selectedTab == tab || leavingTab == tab
         let isContentVisible = isVisible && !(tab == selectedTab && isCoverFlowUp)
         NavigationStack(path: binding(for: tab)) {
-            content()
-                .appDestinations()
+            ZStack {
+                FlowingProviderPageBackground(provider: AccountStore.shared.provider)
+                content()
+                    .appDestinations()
+            }
+            // CUSTOM: coda02-port — render the backdrop inside the navigation stack, above UIKit TabView's opaque surface.
+            .environment(\.coda02FlowingPageBackgroundAvailable, true)
         }
         .modifier(CustomBackgroundNavBarModifier())
         // The title bar goes too; `landscapeBackButton` stands in for its back button.
@@ -2119,8 +2122,11 @@ private struct IOSMiniPlayerAccessory: View {
     @ObservedObject private var ink = TabBarInk.shared
 
     var body: some View {
-        IOSMiniPlayerBar(presentation: presentation, ink: ink.color)
-            .nowPlayingTransitionSource(in: transitionNamespace)
+        IOSMiniPlayerBar(
+            presentation: presentation,
+            transitionNamespace: transitionNamespace,
+            ink: ink.color
+        )
     }
 
     private var presentation: IOSMiniPlayerBar.Presentation {
@@ -2149,6 +2155,20 @@ extension View {
             // Pre-18 the cover zooms out of the mini player by hand (see
             // CoverZoomMotion), so it needs the mini player's frame.
             modifier(NowPlayingZoomSourceReporter(cornerRadius: Theme.Layout.iPadChromeCornerRadius))
+        }
+    }
+
+    // CUSTOM: coda02-port — the mini-player artwork, rather than its full capsule, is the player transition source.
+    @ViewBuilder
+    func nowPlayingArtworkTransitionSource(in namespace: Namespace.ID, size: CGFloat) -> some View {
+        if #available(iOS 26.0, *) {
+            matchedTransitionSource(id: NowPlayingTransitionID.surface, in: namespace)
+        } else if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: NowPlayingTransitionID.surface, in: namespace) {
+                $0.clipShape(Circle())
+            }
+        } else {
+            modifier(NowPlayingZoomSourceReporter(cornerRadius: size / 2))
         }
     }
 }

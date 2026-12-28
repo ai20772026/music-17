@@ -48,6 +48,33 @@ final class DetailArtworkAssets: @unchecked Sendable {
         }
         return Color(.sRGB, red: red, green: green, blue: blue, opacity: 1)
     }
+
+    func wash(for systemScheme: ColorScheme) -> Color {
+        let channels: (Double, Double, Double)
+        if systemScheme == .dark && !isDark {
+            channels = (darkRed, darkGreen, darkBlue)
+        } else {
+            channels = (red, green, blue)
+        }
+        let neutral = systemScheme == .dark ? 0.055 : 0.94
+        let blend = 0.78
+        return Color(.sRGB,
+                     red: channels.0 * blend + neutral * (1 - blend),
+                     green: channels.1 * blend + neutral * (1 - blend),
+                     blue: channels.2 * blend + neutral * (1 - blend),
+                     opacity: 1)
+    }
+}
+
+private struct DetailArtworkPageColorKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+extension EnvironmentValues {
+    var detailArtworkPageColor: Color? {
+        get { self[DetailArtworkPageColorKey.self] }
+        set { self[DetailArtworkPageColorKey.self] = newValue }
+    }
 }
 
 actor DetailArtworkProvider {
@@ -201,6 +228,7 @@ actor DetailArtworkProvider {
 struct DetailArtworkBackground: ViewModifier {
     let artworkURL: String?
     var enabled = true
+    var usesArtworkWash = false
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assets: DetailArtworkAssets?
@@ -224,6 +252,10 @@ struct DetailArtworkBackground: ViewModifier {
     private var resolvedForegroundScheme: ColorScheme {
         if systemScheme == .dark { return .dark }
         return foregroundScheme ?? systemScheme
+    }
+
+    private func pageColor(_ assets: DetailArtworkAssets) -> Color {
+        usesArtworkWash ? assets.wash(for: systemScheme) : assets.background(for: systemScheme)
     }
 
     func body(content: Content) -> some View {
@@ -252,7 +284,8 @@ struct DetailArtworkBackground: ViewModifier {
                 }
             }
             .preference(key: AppPageBackgroundKey.self,
-                        value: usesArtworkBackground ? palette.background(for: systemScheme) : nil)
+                        value: usesArtworkBackground ? pageColor(palette) : nil)
+            .environment(\.detailArtworkPageColor, usesArtworkBackground ? pageColor(palette) : nil)
             .environment(\.colorScheme, usesArtworkBackground ? resolvedForegroundScheme : systemScheme)
             #if os(iOS)
             .modifier(LegacyBarColorScheme(scheme: usesArtworkBackground ? resolvedForegroundScheme : systemScheme))
@@ -288,7 +321,7 @@ struct DetailArtworkBackground: ViewModifier {
         let isDark = palette.effectiveDark(for: systemScheme)
         let isDimmedLightCover = systemScheme == .dark && !palette.isDark
         return ZStack {
-            palette.background(for: systemScheme)
+            pageColor(palette)
             if let image = palette.blurredImage {
                 Image(decorative: image, scale: 1)
                     .resizable().scaledToFill()

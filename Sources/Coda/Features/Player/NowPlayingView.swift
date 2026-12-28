@@ -81,6 +81,8 @@ struct NowPlayingView: View {
     @State private var portraitControlsActivityGeneration = 0
     @State private var portraitControlsInteractionActive = false
     @State private var portraitMoreMenuOpen = false
+    // CUSTOM: coda02-port — keep the visible artwork synchronized with its swipe gesture surface.
+    @State private var portraitArtworkGestureOffset = CGSize.zero
     /// In portrait pure-MV mode (lyrics hidden), defaults to full-bleed vertical fill and lets the user
     /// switch between `铺满` and `原比例` (uncropped 16:9 on pure black) right on the main screen.
     @State private var portraitMVFillScreen = true
@@ -672,6 +674,27 @@ struct NowPlayingView: View {
             }
         }
         .ignoresSafeArea()
+        #if os(iOS)
+        // CUSTOM: coda02-port — blend the motion cover's sampled bottom color into the player footer.
+        .overlay(alignment: .bottom) {
+            if portraitArtworkWasShown,
+               motionCover.isReady(for: player.currentTrack),
+               let cover = motionCover.cover {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: cover.base.opacity(0.12), location: 0.58),
+                        .init(color: cover.base.opacity(0.42), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .animation(.easeInOut(duration: 0.3), value: cover.base)
+            }
+        }
+        #endif
     }
 
     private struct MotionCoverRequest: Equatable {
@@ -916,7 +939,14 @@ struct NowPlayingView: View {
         var progressGap: CGFloat { 24 * scale }
         var transportHeight: CGFloat { 82 * scale }
         var transportGap: CGFloat { 36 * scale }
-        var volumeHeight: CGFloat { 32 * scale }
+        // CUSTOM: coda02-port — iOS has no bottom volume row.
+        var volumeHeight: CGFloat {
+            #if os(iOS)
+            0
+            #else
+            32 * scale
+            #endif
+        }
         var utilityGap: CGFloat { 4 * scale }
         var utilityHeight: CGFloat { 50 * scale }
         var trackHeight: CGFloat { 7 * scale }
@@ -940,10 +970,12 @@ struct NowPlayingView: View {
                 PlayerTransportControls(width: width, height: metrics.transportHeight)
                 #endif
             }
+            #if os(macOS)
             Color.clear.frame(height: metrics.transportGap)
             controlLayer(animated: animated, offset: 148, showDelay: 0.075, hideDelay: 0.025) {
                 volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
             }
+            #endif
             Color.clear.frame(height: metrics.utilityGap)
             controlLayer(animated: animated, offset: 128, showDelay: 0.10, hideDelay: 0) {
                 utility().frame(height: metrics.utilityHeight)
@@ -1250,9 +1282,14 @@ struct NowPlayingView: View {
         GeometryReader { available in
             let controlsWidth = portraitControlsWidth(availableWidth: width)
             let metrics = ControlMetrics(width: controlsWidth)
+            #if os(iOS)
+            let volumeSectionHeight: CGFloat = 0
+            #else
+            let volumeSectionHeight = metrics.transportGap + metrics.volumeHeight
+            #endif
             let controlsHeight = metrics.progressHeight + metrics.progressGap
-                + metrics.transportHeight + metrics.transportGap
-                + metrics.volumeHeight + metrics.utilityGap + metrics.utilityHeight
+                + metrics.transportHeight + volumeSectionHeight
+                + metrics.utilityGap + metrics.utilityHeight
             let coverSize = max(0, min(width,
                 available.size.height - controlsHeight - iPadMetadataHeight - 32))
             VStack(spacing: 0) {
@@ -1310,6 +1347,9 @@ struct NowPlayingView: View {
                 .modifier(MotionCoverBreathingModifier(active: expanded && showsBreathingFallbackMotion))
                 .frame(width: displayedFrame.width, height: displayedFrame.height)
                 .position(x: displayedFrame.midX, y: displayedFrame.midY)
+                .scaleEffect(1 - min(0.06, abs(portraitArtworkGestureOffset.width) / max(frame.width, 1) * 0.08))
+                .opacity(Double(max(0, 1 - abs(portraitArtworkGestureOffset.width) / max(frame.width * 1.15, 1))))
+                .offset(portraitArtworkGestureOffset)
                 .animation(PortraitPageMotion.artwork(reduced: reducePlayerMotion), value: expanded)
                 .animation(reducePlayerMotion ? nil : PortraitPageMotion.smooth(duration: 0.48),
                            value: player.isPlaying)
@@ -1322,58 +1362,62 @@ struct NowPlayingView: View {
         }
     }
 
-    @ViewBuilder
     private func portraitArtworkLink(size: CGFloat, expanded: Bool) -> some View {
+        let returnsToArtwork = !expanded
+            && settings.enhancedFeaturesEnabled
+            && settings.lyricsTapMiniCoverReturnsToCover
+        let accessibilityLabel: String
         if expanded && showsPortraitVerticalMV {
-            // In Portrait pure-MV mode (lyrics hidden), the album cover is hidden so the full-screen MV
-            // shines through directly on the main screen; tapping the video cleanly toggles the controls HUD.
-            Color.clear
-                .frame(width: size, height: size)
-                .contentShape(Rectangle())
-                .onTapGesture {
+            accessibilityLabel = portraitControlsCollapsed ? "显示播放控制栏" : "隐藏播放控制栏纯享 MV"
+        } else if returnsToArtwork {
+            accessibilityLabel = "切换回大封面视图"
+        } else if let album = player.currentTrack?.album, album.id != 0 {
+            accessibilityLabel = "打开专辑：\(album.name)"
+        } else {
+            accessibilityLabel = "专辑封面"
+        }
+
+        return NowPlayingArtworkGesture(
+            cardWidth: size,
+            allowsTrackSwipes: expanded,
+            canGoPrevious: player.canGoPrevious,
+            artworkOffset: $portraitArtworkGestureOffset,
+            onOpen: {
+                if expanded && showsPortraitVerticalMV {
                     withAnimation(portraitInterfaceAnimation(duration: 0.30)) {
                         portraitControlsCollapsed.toggle()
                     }
+                } else if returnsToArtwork {
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        portraitControlsCollapsed = false
+                    }
+                    playlistTrack = nil
+                    iPadPanel = .lyrics
+                    showsSingleColumnLyrics = false
+                } else if let album = player.currentTrack?.album, album.id != 0 {
+                    openTrackDestination(.album(album.id))
                 }
-                .accessibilityLabel(portraitControlsCollapsed ? "显示播放控制栏" : "隐藏播放控制栏纯享 MV")
-        } else if !expanded && settings.enhancedFeaturesEnabled && settings.lyricsTapMiniCoverReturnsToCover {
-            // Issue #7(3): Tapping the compact cover in portrait Lyrics view switches back to the
-            // large artwork view (while tapping the large cover still opens the Album detail page).
-            Button {
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
+            },
+            onSwipeUp: {
+                withAnimation(portraitInterfaceAnimation(duration: 0.34)) {
                     portraitControlsCollapsed = false
+                    playlistTrack = nil
+                    iPadPanel = .lyrics
+                    showsSingleColumnLyrics = true
                 }
-                playlistTrack = nil
-                iPadPanel = .lyrics
-                showsSingleColumnLyrics = false
-            } label: {
-                Color.clear
-                    .frame(width: size, height: size)
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .noFocusRing()
-            .accessibilityLabel("切换回大封面视图")
-            .accessibilityIdentifier("portraitSmallArtwork")
-        } else if let album = player.currentTrack?.album, album.id != 0 {
-            Button {
-                openTrackDestination(.album(album.id))
-            } label: {
-                Color.clear
-                    .frame(width: size, height: size)
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .noFocusRing()
-            .accessibilityLabel("打开专辑：\(album.name)")
-            .accessibilityIdentifier(expanded ? "portraitLargeArtwork" : "portraitSmallArtwork")
-        } else {
-            Color.clear.frame(width: size, height: size)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            },
+            onDismiss: close,
+            onPrevious: player.previous,
+            onNext: player.next
+        ) {
+            Color.clear
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityIdentifier(expanded ? "portraitLargeArtwork" : "portraitSmallArtwork")
     }
 
     private var portraitMetadataActionsWidth: CGFloat {
@@ -1769,13 +1813,16 @@ struct NowPlayingView: View {
 
     private func iPadRegularLayout(size: CGSize) -> some View {
         #if os(macOS)
+        let showsVolume = true
         let allowsHidingVolume = true
         #else
-        let allowsHidingVolume = !settings.showInAppVolumeControl
+        let showsVolume = false
+        let allowsHidingVolume = false
         #endif
         // Cover, controls and gaps are solved together so tall viewports
         // scale and center the column instead of leaving a hole above the footer.
         let plan = NowPlayingSplitColumnPlan(size: size, metadataHeight: iPadMetadataHeight,
+                                             showsVolume: showsVolume,
                                              allowsHidingVolume: allowsHidingVolume)
         let layout = plan.geometry
         let footerHeight = plan.footerHeight
@@ -1806,8 +1853,8 @@ struct NowPlayingView: View {
 
     #if os(iOS)
     /// iPhone landscape: dedicated two-column split layout.
-    /// Left column carries the compact artwork + song info header and all playback controls
-    /// (scrubber, transport, volume, custom utility bar) scaled cleanly to landscape height.
+    /// Left column carries the compact artwork + song info header and playback controls
+    /// (scrubber, transport and custom utility bar) scaled cleanly to landscape height.
     /// Right column gives the full vertical height exclusively to Lyrics / Queue / Comments
     /// with zero playback-control overlap or cut-off lines.
     private func phoneRegularLayout(size: CGSize) -> some View {
@@ -1826,7 +1873,6 @@ struct NowPlayingView: View {
         let tightHeight = contentHeight < 340
         let scrubberHeight: CGFloat = tightHeight ? 36 : 42
         let transportHeight: CGFloat = tightHeight ? 46 : 54
-        let volumeHeight: CGFloat = tightHeight ? 24 : 28
         let utilityHeight: CGFloat = tightHeight ? 38 : 42
         let sectionGap: CGFloat = tightHeight ? 6 : 10
         let trackHeight: CGFloat = tightHeight ? 5.5 : 6.5
@@ -1863,8 +1909,6 @@ struct NowPlayingView: View {
                     )
                     Color.clear.frame(height: sectionGap)
                     nowPlayingTransportControls(width: controlWidth, height: transportHeight)
-                    Color.clear.frame(height: sectionGap)
-                    volumeControl(rowHeight: volumeHeight, trackHeight: trackHeight)
                     Color.clear.frame(height: max(4, sectionGap * 0.6))
                     portraitUtilityBar()
                         .frame(width: controlWidth, height: utilityHeight)
@@ -2542,7 +2586,9 @@ struct NowPlayingView: View {
             #else
             PlayerTransportControls(width: width)
             #endif
+            #if os(macOS)
             volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
+            #endif
             HStack {
                 CurrentPlaybackDeviceButton(showsName: false)
                 Spacer()

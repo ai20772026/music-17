@@ -101,7 +101,10 @@ struct NowPlayingSplitColumnPlan: Equatable {
     /// - Parameters:
     ///   - metadataHeight: the metadata row height at scale 1, including Dynamic Type.
     ///   - allowsHidingVolume: true where the system provides another volume control.
+    // CUSTOM: coda02-port — let iOS omit the volume row from split-player geometry.
+    ///   - showsVolume: false when this platform's player omits the in-app volume row.
     init(size: CGSize, metadataHeight: CGFloat = Self.baseMetadataHeight,
+         showsVolume requestedVolume: Bool = true,
          allowsHidingVolume: Bool = false) {
         let base = NowPlayingSplitGeometry(size: size, reservedLeftHeight: 0)
         let content = base.contentHeight
@@ -139,9 +142,9 @@ struct NowPlayingSplitColumnPlan: Equatable {
             return (cover(scale: s, volume: volume), s)
         }
 
-        var showsVolume = true
-        var solved = solve(volume: true)
-        if allowsHidingVolume && solved.cover < Self.volumeHidingCover {
+        var showsVolume = requestedVolume
+        var solved = solve(volume: showsVolume)
+        if showsVolume && allowsHidingVolume && solved.cover < Self.volumeHidingCover {
             showsVolume = false
             solved = solve(volume: false)
         }

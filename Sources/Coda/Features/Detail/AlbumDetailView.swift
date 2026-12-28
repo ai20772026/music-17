@@ -143,63 +143,60 @@ struct AlbumDetailView: View {
     }
 
     private var onlineContent: some View {
-        Group {
-            if let album {
-                SongCollectionSplitPage {
+        ScenePreservingScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                if let album {
                     albumHeader(album)
-                } content: {
-                    if !tracks.isEmpty {
-                        if displayedTracks.isEmpty && !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            EmptyStateView(icon: "magnifyingglass", title: "没有匹配的歌曲",
-                                           subtitle: "试试其他歌名、歌手或专辑")
-                                .frame(minHeight: 180)
-                        } else if !displayedTracks.isEmpty {
-                            MusicTrackPanel(tracks: displayedTracks,
-                                            scrollsHorizontally: false,
-                                            source: .album(albumID),
-                                            context: .album(id: albumID, name: album.name),
-                                            style: .albumTrack,
-                                            showsLikeButton: true,
-                                            showsAlbumSubtitle: false,
-                                            showsMoreMenu: true,
-                                            omittedArtistName: albumArtistName)
-                        }
-                    }
-                    if !otherAlbums.isEmpty {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                            SectionHeader(title: "该歌手的其他专辑")
-                                .padding(.horizontal, Theme.Layout.contentInset)
-                                .padding(.top, Theme.Spacing.control)
+                        .aboveHorizontalScroller()
+                } else if isLoading {
+                    loadingHeader
+                    MusicLibraryLoadingView(rowsPerColumn: 6,
+                                            scrollsHorizontally: !usesPlaylistStyle,
+                                            showsHorizontalPanel: !usesPlaylistStyle)
+                } else if let errorMessage {
+                    ErrorStateView(message: errorMessage) { Task { await load() } }
+                        .frame(minHeight: 400)
+                }
 
-                            ProfileDetailCoverShelf(itemCount: otherAlbums.count, resetKey: albumID, loading: otherAlbumLoading) { visibleCount in
-                                ForEach(otherAlbums.prefix(visibleCount)) { item in
-                                    NavigationLink(value: Destination.album(item.id)) {
-                                        CoverCardBody(coverURL: item.picUrl?.resizedImageURL(384),
-                                                      title: item.name,
-                                                      subtitle: Formatters.date(fromMS: item.publishTime))
-                                    }
-                                    .buttonStyle(.interactiveCard)
+                if let album, !tracks.isEmpty {
+                    if displayedTracks.isEmpty && !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        EmptyStateView(icon: "magnifyingglass", title: "没有匹配的歌曲",
+                                       subtitle: "试试其他歌名、歌手或专辑")
+                            .frame(minHeight: 180)
+                    } else if !displayedTracks.isEmpty {
+                        MusicTrackPanel(tracks: displayedTracks,
+                                        scrollsHorizontally: !usesPlaylistStyle,
+                                        showsHorizontalPanel: !usesPlaylistStyle,
+                                        source: .album(albumID),
+                                        context: .album(id: albumID, name: album.name),
+                                        style: .albumTrack,
+                                        showsLikeButton: true,
+                                        showsAlbumSubtitle: false,
+                                        showsMoreMenu: true,
+                                        omittedArtistName: albumArtistName)
+                    }
+                }
+
+                if !otherAlbums.isEmpty {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                        SectionHeader(title: "该歌手的其他专辑")
+                            .padding(.horizontal, Theme.Layout.contentInset)
+                            .padding(.top, Theme.Spacing.control)
+
+                        ProfileDetailCoverShelf(itemCount: otherAlbums.count, resetKey: albumID, loading: otherAlbumLoading) { visibleCount in
+                            ForEach(otherAlbums.prefix(visibleCount)) { item in
+                                NavigationLink(value: Destination.album(item.id)) {
+                                    CoverCardBody(coverURL: item.picUrl?.resizedImageURL(384),
+                                                  title: item.name,
+                                                  subtitle: Formatters.date(fromMS: item.publishTime))
                                 }
+                                .buttonStyle(.interactiveCard)
                             }
                         }
                     }
                 }
-            } else if isLoading {
-                SongCollectionSplitPage {
-                    loadingHeader
-                } content: {
-                    MusicLibraryLoadingView(rowsPerColumn: 6, scrollsHorizontally: false)
-                }
-            } else {
-                ScenePreservingScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                        if let errorMessage {
-                            ErrorStateView(message: errorMessage) { Task { await load() } }
-                                .frame(minHeight: 400)
-                        }
-                        PlayerClearanceSpacer()
-                    }
-                }
+
+                PlayerClearanceSpacer()
             }
         }
         #if os(iOS)
@@ -207,7 +204,7 @@ struct AlbumDetailView: View {
         .ignoresSafeArea(edges: usesPlaylistStyle ? .top : [])
         #endif
         .loadingCrossfade(album == nil && isLoading)
-        .musicLibraryArtworkBackground(album?.picUrl)
+        .modifier(DetailArtworkBackground(artworkURL: album?.picUrl, usesArtworkWash: true))
         .musicLibraryNavigationTitle(album?.name ?? String(localized: "专辑"), enabled: true)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -308,24 +305,65 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private func albumHeader(_ album: AlbumDetail) -> some View {
-        PlaylistHeader(
-            artworkURL: album.picUrl, title: album.name,
-            subtitle: album.artist?.name ?? String(localized: "专辑"),
-            subtitleDestination: album.artist.map { .artist($0.id) },
-            avatarURL: album.artist?.picUrl,
-            metadataText: album.publishTime > 0 ? "\(tracks.count) 首歌曲 · \(totalDuration) · \(Formatters.date(fromMS: album.publishTime))" : "\(tracks.count) 首歌曲 · \(totalDuration)",
-            filter: $filter, searchFocused: $searchFocused,
-            searchPlaceholder: String(localized: "在专辑中搜索"),
-            fullBleedArtwork: usesPlaylistStyle,
-            motionCoverURL: {
-                #if os(iOS)
-                return motionCoverEnabled ? motionCoverURL : nil
-                #else
-                return nil
-                #endif
-            }(),
-            showsInlineSearch: !usesPlaylistStyle
-        ) {
+        VStack(spacing: Theme.Spacing.component) {
+            // CUSTOM: coda02-port — use Coda-02's full-width blurred artwork hero and bottom fade.
+            DetailArtworkHero(
+                artworkURL: album.picUrl,
+                animatedArtworkURL: {
+                    #if os(iOS)
+                    return motionCoverEnabled ? motionCoverURL : nil
+                    #else
+                    return nil
+                    #endif
+                }(),
+                artworkPixelSize: 1536,
+                bottomFadeHeight: 112
+            ) {
+                VStack(spacing: 4) {
+                    Text(album.name)
+                        .font(.system(size: 36, weight: .bold))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.72)
+                        .shadow(color: .black.opacity(0.30), radius: 12, y: 2)
+                        .accessibilityAddTraits(.isHeader)
+
+                    if let artist = album.artist {
+                        NavigationLink(value: Destination.artist(artist.id)) {
+                            Text(artist.name)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                                .foregroundStyle(.white.opacity(0.82))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text("专辑")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.82))
+                    }
+
+                    Text(album.publishTime > 0
+                         ? "\(tracks.count) 首歌曲 · \(totalDuration) · \(Formatters.date(fromMS: album.publishTime))"
+                         : "\(tracks.count) 首歌曲 · \(totalDuration)")
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            }
+            .animation(.easeInOut(duration: 0.4), value: motionCoverURL)
+
+            if showSearch {
+                PlaylistSearchBar(
+                    text: $filter,
+                    isFocused: $searchFocused,
+                    placeholder: String(localized: "在专辑中搜索歌曲")
+                )
+                .padding(.horizontal, phoneLayout.contentInset)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             let canCloudSave = provider.supports(.collectionAlbums) && account.isLoggedIn(on: provider)
             let isSavedState = isSubscribed || localFavorites.isSaved(kind: .album, id: albumID)
             PlaylistPrimaryActions(
@@ -366,6 +404,7 @@ struct AlbumDetailView: View {
                 .accessibilityIdentifier("albumMoreActions")
             }
         }
+        .multilineTextAlignment(.center)
         .sheet(isPresented: $showFullDescription) {
             NavigationStack {
                 ScenePreservingScrollView {

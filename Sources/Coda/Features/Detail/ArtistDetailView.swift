@@ -8,6 +8,7 @@ struct ArtistDetailView: View {
     @StateObject private var albumPages = HorizontalPageSource<AlbumSummary>(pageSize: 60)
     private var albums: [AlbumSummary] { albumPages.items.filter { !$0.isEPOrSingle } }
     private var epsAndSingles: [AlbumSummary] { albumPages.items.filter { $0.isEPOrSingle } }
+    private var recentAlbum: AlbumSummary? { albums.max { $0.publishTime < $1.publishTime } }
     @State private var similar: [ArtistSummary] = []
     @State private var isFollowed = false
     @State private var isUpdatingFollow = false
@@ -44,51 +45,57 @@ struct ArtistDetailView: View {
     }
 
     var body: some View {
-        Group {
+        ProfileDetailPage(
+            artworkBackdropURL: artist?.picUrl,
+            usesArtworkBackdrop: true,
+            usesArtworkWash: true,
+            ignoresTopSafeArea: usesPhoneHeader
+        ) {
             if let artist {
-                SongCollectionSplitPage {
-                    profileHeader(artist)
-                } content: {
-                    if !hotSongs.isEmpty {
-                        SectionHeader(title: "热门单曲", action: {
-                            openDestination(.artistSection(artistID, .songs))
-                        })
+                profileHeader(artist)
+                detailActions(artist)
+                if let recentAlbum {
+                    SectionHeader(title: "最近专辑")
                         .padding(.horizontal, layout.contentInset)
-                        .padding(.top, usesPhoneHeader ? 0 : Theme.Spacing.small)
-                        hotSongsShelf
-                    }
-                    shelves
+                    albumCard(recentAlbum)
                 }
+                if !hotSongs.isEmpty {
+                    SectionHeader(title: "热门单曲", action: {
+                        openDestination(.artistSection(artistID, .songs))
+                    })
+                    .padding(.horizontal, layout.contentInset)
+                    hotSongsShelf
+                }
+                shelves
+                if let description = artist.briefDesc?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !description.isEmpty {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                        Text("关于 \(artist.name)")
+                            .font(Theme.Typography.cardTitle)
+                        Text(description)
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, layout.contentInset)
+                }
+                PlayerClearanceSpacer()
             } else if isLoading {
-                SongCollectionSplitPage {
-                    loadingHeader
-                } content: {
-                    SkeletonView(cornerRadius: 4)
-                        .frame(width: 100, height: 22)
-                        .padding(.horizontal, layout.contentInset)
-                        .padding(.top, usesPhoneHeader ? 0 : Theme.Spacing.small)
-                        .accessibilityHidden(true)
-                    MusicLibraryLoadingView(rowsPerColumn: 7,
-                                            scrollsHorizontally: true,
-                                            showsHorizontalPanel: false)
-                }
-            } else {
-                ScenePreservingScrollView {
-                    VStack(alignment: .leading, spacing: layout.sectionSpacing) {
-                        if let errorMessage {
-                            ErrorStateView(message: errorMessage) { Task { await load() } }
-                                .frame(minHeight: 400)
-                        }
-                        PlayerClearanceSpacer()
-                    }
-                }
+                loadingHeader
+                SkeletonView(cornerRadius: 4)
+                    .frame(width: 100, height: 22)
+                    .padding(.horizontal, layout.contentInset)
+                    .accessibilityHidden(true)
+                MusicLibraryLoadingView(rowsPerColumn: 7,
+                                        scrollsHorizontally: true,
+                                        showsHorizontalPanel: !usesPhoneHeader)
+                PlayerClearanceSpacer()
+            } else if let errorMessage {
+                ErrorStateView(message: errorMessage) { Task { await load() } }
+                    .frame(minHeight: 400)
+                PlayerClearanceSpacer()
             }
         }
-        .modifier(DetailArtworkBackground(artworkURL: artist?.picUrl))
-        #if os(iOS)
-        .environment(\.hidesTopScrollEdgeGlass, usesPhoneHeader)
-        #endif
-        .ignoresSafeArea(edges: usesPhoneHeader ? .top : [])
         .loadingCrossfade(artist == nil && isLoading)
         .musicLibraryNavigationTitle(artist?.name ?? String(localized: "歌手"), enabled: true)
         #if os(iOS)
@@ -257,23 +264,40 @@ struct ArtistDetailView: View {
     }
 
     private func detailHeader(_ artist: ArtistSummary) -> some View {
-        PlaylistDetailHero(
+        DetailArtworkHero(
             artworkURL: artist.picUrl,
-            title: artist.name,
-            subtitle: artist.alias.isEmpty ? String(localized: "歌手") : artist.alias.joined(separator: " / "),
-            avatarURL: nil,
-            metadataText: catalogText(artist),
-            circularArtwork: true, showsAvatar: false, fullBleedArtwork: true,
-            motionCoverURL: {
+            animatedArtworkURL: {
                 #if os(iOS)
                 return motionCoverEnabled ? motionCoverURL : nil
                 #else
                 return nil
                 #endif
-            }()
+            }(),
+            artworkPixelSize: 4096,
+            bottomFadeHeight: 112
         ) {
-            detailActions(artist)
+            VStack(spacing: 4) {
+                Text(artist.name)
+                    .font(.system(size: 36, weight: .bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.72)
+                    .shadow(color: .black.opacity(0.30), radius: 12, y: 2)
+
+                if !artist.alias.isEmpty {
+                    Text(artist.alias.joined(separator: " / "))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+
+                Text(catalogText(artist))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+            }
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
         }
+        .animation(.easeInOut(duration: 0.4), value: motionCoverURL)
     }
 
     /// The artist's whole catalog where the platform counts it, else the songs shown here.

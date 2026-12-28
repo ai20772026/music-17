@@ -181,6 +181,9 @@ enum Destination: Hashable {
     case exploreCategory(String)
     case aggregate(AggregatePage)
     case platformPlaylists(MusicProvider)
+    // CUSTOM: coda02-port — route provider playlist categories to their own picker and paged result pages.
+    case providerPlaylistCategories(MusicProvider)
+    case providerPlaylistCategory(MusicProvider, String, ExploreFeed)
     case neteasePodcasts
     case neteasePodcast(NeteasePodcastRadio)
     case mergedCollection
@@ -320,6 +323,10 @@ struct DestinationsModifier: ViewModifier {
             AggregatePageView(page: page)
         case .platformPlaylists(let provider):
             PlatformPlaylistsView(provider: provider)
+        case .providerPlaylistCategories(let provider):
+            ProviderPlaylistCategoriesView(provider: provider)
+        case .providerPlaylistCategory(let provider, let title, let feed):
+            ProviderPlaylistCategoryView(provider: provider, title: title, feed: feed)
         case .neteasePodcasts:
             NeteasePodcastsPageView()
         case .neteasePodcast(let radio):
