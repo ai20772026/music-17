@@ -2165,7 +2165,7 @@ extension View {
             matchedTransitionSource(id: NowPlayingTransitionID.surface, in: namespace)
         } else if #available(iOS 18.0, *) {
             matchedTransitionSource(id: NowPlayingTransitionID.surface, in: namespace) {
-                $0.clipShape(Circle())
+                $0.clipShape(RoundedRectangle(cornerRadius: size / 2, style: .circular))
             }
         } else {
             modifier(NowPlayingZoomSourceReporter(cornerRadius: size / 2))
