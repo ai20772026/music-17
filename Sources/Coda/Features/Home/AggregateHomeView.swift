@@ -907,6 +907,11 @@ struct AggregatePageView: View {
             model.sync()
             await home?.load(force: force)
         }
+        .task(id: page) {
+            guard case .artists = page else { return }
+            model.sync()
+            await model.home(of: page.provider)?.load(force: false)
+        }
     }
 
     private var grid: some View {
@@ -916,13 +921,46 @@ struct AggregatePageView: View {
                     PlatformMark(provider: page.provider, size: 32)
                     Text(page.title).font(Theme.Typography.detailTitle).lineLimit(1)
                 }
-                CardGrid { cards }
+                if case .artists = page {
+                    artistPageContent
+                } else {
+                    CardGrid { cards }
+                }
                 PlayerClearanceSpacer()
             }
             .padding(.horizontal, Theme.Layout.contentInset)
             .padding(.top, Theme.Layout.contentInset)
         }
         .navigationTitle(page.title)
+    }
+
+    // CUSTOM: coda02-port — load all provider artists in a dedicated page with explicit loading and failure states.
+    @ViewBuilder
+    private var artistPageContent: some View {
+        if let home {
+            if !home.artists.isEmpty {
+                CardGrid {
+                    ForEach(home.artists) { artist in
+                        NavigationLink(value: Destination.artist(artist.id)) {
+                            ProfileDetailArtistCardBody(artist: artist)
+                        }
+                        .buttonStyle(.cardPress)
+                    }
+                }
+            } else if home.isLoadingCatalog || !home.didLoadCatalog {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+            } else if let error = home.catalogError {
+                ErrorStateView(message: error) {
+                    Task { await home.load(force: true) }
+                }
+                .frame(minHeight: 240)
+            } else {
+                EmptyStateView(icon: "person.2", title: "暂无推荐歌手")
+                    .frame(maxWidth: .infinity, minHeight: 240)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+        }
     }
 
     @ViewBuilder

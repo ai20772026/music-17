@@ -40,22 +40,28 @@ struct FlowingMixArtwork: View {
     /// Rounds the artwork itself, so no SwiftUI clip has to enclose the clouds'
     /// UIKit view: that clip is a masked offscreen pass on every frame.
     var cornerRadius: CGFloat = 0
+    var isPageBackground = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.tabVisibility) private var tabVisibility
-
-    /// Qishui's clouds rest where the design places them.
-    private var flows: Bool { provider != .qishui }
 
     var body: some View {
         let palette = provider.palette
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            LinearGradient(colors: [palette[1], palette[3]], startPoint: .top, endPoint: .bottom)
-                .clipShape(shape)
-            MixClouds(provider: provider, variant: variant % 2, reduceMotion: reduceMotion || !flows, cornerRadius: cornerRadius, tabVisibility: tabVisibility)
-            LinearGradient(stops: [.init(color: palette[0].opacity(0), location: 0.5), .init(color: palette[2].opacity(0.55), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .clipShape(shape)
+            if isPageBackground {
+                LinearGradient(colors: [palette[0], palette[1], palette[3], palette[2]],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            } else {
+                LinearGradient(colors: [palette[1], palette[3]], startPoint: .top, endPoint: .bottom)
+                    .clipShape(shape)
+            }
+            // CUSTOM: coda02-port — animate every registered provider palette, including Qishui.
+            MixClouds(provider: provider, variant: variant % 2, reduceMotion: reduceMotion, cornerRadius: cornerRadius, tabVisibility: tabVisibility)
+            if !isPageBackground {
+                LinearGradient(stops: [.init(color: palette[0].opacity(0), location: 0.5), .init(color: palette[2].opacity(0.55), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .clipShape(shape)
+            }
         }
         .frame(width: size.width, height: size.height)
         .allowsHitTesting(false)
@@ -65,22 +71,13 @@ struct FlowingMixArtwork: View {
 // CUSTOM: coda02-port — shared provider-palette page backdrop, reusing Coda-17's paused, low-frame-rate cloud renderer.
 struct FlowingProviderPageBackground: View {
     let provider: MusicProvider
-    var accentColor: Color? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                if let accentColor {
-                    LinearGradient(colors: [
-                        accentColor.opacity(colorScheme == .dark ? 0.28 : 0.18),
-                        accentColor.opacity(colorScheme == .dark ? 0.12 : 0.07),
-                        Theme.LikedMusic.background(colorScheme),
-                    ], startPoint: .topLeading, endPoint: .bottomTrailing)
-                } else {
-                    Theme.LikedMusic.background(colorScheme)
-                }
-                FlowingMixArtwork(provider: provider, variant: 1, size: geometry.size)
+                Theme.LikedMusic.background(colorScheme)
+                FlowingMixArtwork(provider: provider, variant: 1, size: geometry.size, isPageBackground: true)
                     .opacity(colorScheme == .dark ? 0.58 : 0.28)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -91,24 +88,33 @@ struct FlowingProviderPageBackground: View {
     }
 }
 
-// CUSTOM: coda02-port — opt-in page-wide low-cost flowing background, sharing the existing tab-aware cloud renderer.
-private struct Coda02FlowingPageBackgroundModifier: ViewModifier {
-    @AppStorage(Theme.pageBackgroundEnabledKey) private var isEnabled = false
-    @AppStorage(Theme.pageBackgroundColorHexKey) private var accentHex = "EC4949"
+// CUSTOM: coda02-port — identifies root-provided page flow so opaque page surfaces do not cover it.
+private struct Coda02FlowingPageBackgroundAvailableKey: EnvironmentKey {
+    static let defaultValue = false
+}
 
+extension EnvironmentValues {
+    var coda02FlowingPageBackgroundAvailable: Bool {
+        get { self[Coda02FlowingPageBackgroundAvailableKey.self] }
+        set { self[Coda02FlowingPageBackgroundAvailableKey.self] = newValue }
+    }
+}
+
+// CUSTOM: coda02-port — page-wide low-cost flowing background, sharing the existing cloud renderer.
+private struct Coda02FlowingPageBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
-        if isEnabled && !CustomBackgroundStore.shared.isActive {
+        if !CustomBackgroundStore.shared.isActive {
             content
+                .environment(\.coda02FlowingPageBackgroundAvailable, true)
                 .scrollContentBackground(.hidden)
                 .background {
                     FlowingProviderPageBackground(
-                        provider: AccountStore.shared.provider,
-                        accentColor: Theme.color(fromHex: accentHex) ?? Theme.accent
+                        provider: AccountStore.shared.provider
                     )
                 }
         } else {
-            content
+            content.environment(\.coda02FlowingPageBackgroundAvailable, false)
         }
         #else
         content

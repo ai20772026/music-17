@@ -819,6 +819,7 @@ struct CustomBackgroundPageSurface: View {
     @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
     @Environment(\.phoneLandscapeChrome) private var isPhoneLandscape
+    @Environment(\.coda02FlowingPageBackgroundAvailable) private var hasFlowingPageBackground
     #endif
 
     var body: some View {
@@ -839,6 +840,9 @@ struct CustomBackgroundPageSurface: View {
                         .frame(width: frame.width, height: frame.height)
                         .offset(x: frame.minX, y: frame.minY)
                         .opacity(store.opacity)
+                    // CUSTOM: coda02-port — keep the flowing treatment visible over user-selected wallpapers.
+                    FlowingMixArtwork(provider: AccountStore.shared.provider, variant: 1, size: geo.size)
+                        .opacity(colorScheme == .dark ? 0.20 : 0.11)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
@@ -847,7 +851,16 @@ struct CustomBackgroundPageSurface: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         } else {
-            fallback.ignoresSafeArea()
+            // CUSTOM: coda02-port — reveal the single root animation; standalone surfaces get their own backdrop.
+            if hasFlowingPageBackground {
+                Color.clear.ignoresSafeArea()
+            } else {
+                ZStack {
+                    fallback.ignoresSafeArea()
+                    FlowingProviderPageBackground(provider: AccountStore.shared.provider)
+                }
+                .ignoresSafeArea()
+            }
         }
         #else
         if store.isActive {

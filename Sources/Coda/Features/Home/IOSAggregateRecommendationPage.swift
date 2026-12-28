@@ -114,7 +114,7 @@ private struct IOSProviderRecommendationCard: View {
             }
 
             if provider.supports(.topArtists) {
-                recommendedArtists
+                recommendedArtistsEntry
             }
         }
         .padding(Theme.Spacing.component)
@@ -134,47 +134,22 @@ private struct IOSProviderRecommendationCard: View {
         .accessibilityIdentifier("recommendation-provider-\(provider.rawValue)")
     }
 
-    @ViewBuilder
-    private var recommendedArtists: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+    private var recommendedArtistsEntry: some View {
+        NavigationLink(value: Destination.aggregate(.artists(provider))) {
             HStack {
                 Text("推荐歌手")
                     .font(Theme.Typography.secondary.weight(.semibold))
                 Spacer()
-                NavigationLink(value: Destination.aggregate(.artists(provider))) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("查看\(provider.name)推荐歌手")
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
             }
-
-            if !home.artists.isEmpty {
-                ProfileDetailCoverShelf(itemCount: home.artists.count,
-                                        resetKey: home.artists.first?.id,
-                                        artistCards: true) { visibleCount in
-                    ForEach(home.artists.prefix(visibleCount)) { artist in
-                        NavigationLink(value: Destination.artist(artist.id)) {
-                            ProfileDetailArtistCardBody(artist: artist, titleFont: Theme.Typography.caption)
-                        }
-                        .buttonStyle(.interactiveCard)
-                    }
-                }
-                .compatScrollClipDisabled()
-            } else if let error = home.catalogError {
-                HStack {
-                    Text(error).font(Theme.Typography.caption)
-                    Spacer()
-                    Button("重试") { Task { await home.loadCatalog(force: true) } }
-                        .font(Theme.Typography.caption.weight(.medium))
-                }
-            } else if home.isLoadingCatalog || !home.didLoadCatalog {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 76)
-            } else {
-                Text("暂无推荐歌手").font(Theme.Typography.caption)
-            }
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .padding(.horizontal, Theme.Spacing.small)
+            .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.standard))
         }
-        .padding(.top, Theme.Spacing.small)
+        .buttonStyle(.cardPress)
+        .accessibilityLabel("\(provider.name)推荐歌手")
         .accessibilityIdentifier("recommendation-artists-\(provider.rawValue)")
     }
 

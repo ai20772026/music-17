@@ -58,52 +58,224 @@ enum LibraryPlaylistLayout: String, CaseIterable, Identifiable {
     }
 }
 
-/// Every playlist of one platform, as a grid.
+// CUSTOM: coda02-port — open one platform's library playlists and retain their playback/management actions.
 struct PlatformPlaylistsView: View {
     let provider: MusicProvider
     @EnvironmentObject private var account: AccountStore
+    @Environment(\.openDestination) private var openDestination
     @ObservedObject private var mode = AggregateMode.shared
     @AppStorage(LibraryPlaylistOrder.storageKey) private var storedOrder = ""
+    @State private var isReordering = false
+    @State private var renaming: LibraryPlaylistEntry?
+    @State private var renameText = ""
+    @State private var removing: LibraryPlaylistEntry?
+    @State private var isCreating = false
+    @State private var newPlaylistName = ""
 
     var body: some View {
         let likedID = provider == account.provider ? account.likedSongsPlaylist?.id : nil
         let entries = mode.orderedPlaylists(of: provider, likedID: likedID)
             .map { LibraryPlaylistEntry(playlist: $0, provider: provider) }
         // The order the user set on the library page, within this platform.
-        let playlists = LibraryPlaylistOrder.apply(LibraryPlaylistOrder.decode(storedOrder), to: entries).map(\.playlist)
+        let orderedEntries = LibraryPlaylistOrder.apply(LibraryPlaylistOrder.decode(storedOrder), to: entries)
+        let playlists = orderedEntries.map(\.playlist)
+        let isLoading = provider == account.provider ? account.isRefreshingLibrary : mode.loadingProviders.contains(provider)
         ScenePreservingScrollView {
             VStack(spacing: Theme.Spacing.section) {
-                if playlists.isEmpty && mode.loadingProviders.contains(provider) {
+                if playlists.isEmpty && isLoading {
                     MusicLibraryCardLoadingView()
                 } else if let error = mode.libraries[provider]?.error, playlists.isEmpty {
-                    ErrorStateView(message: error) { Task { await mode.refresh(force: true) } }
+                    ErrorStateView(message: error) { Task { await refreshProvider(force: true) } }
                 } else if playlists.isEmpty {
                     EmptyStateView(icon: "music.note.list", title: "暂无歌单")
                         .frame(maxWidth: .infinity, minHeight: 300)
                 } else {
                     CardGrid {
-                        ForEach(playlists) { playlist in
-                            NavigationLink(value: Destination.playlist(playlist.id)) {
-                                PlaylistCoverCard(playlist: playlist, badge: provider,
-                                                  badgeLabel: String(localized: "\(playlist.trackCount) 首"))
+                        ForEach(orderedEntries) { entry in
+                            NavigationLink(value: Destination.playlist(entry.playlist.id)) {
+                                PlaylistCoverCard(playlist: entry.playlist, badge: provider,
+                                                  badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
                             }
                             .buttonStyle(.interactiveCard)
+                            .contextMenu { playlistMenu(entry) }
                         }
                     }
                     .padding(.horizontal, Theme.Layout.contentInset)
-                }
-                if provider == .netease && account.isLoggedIn(on: .netease) {
-                    NeteasePodcastLibraryShelf(inset: Theme.Layout.contentInset)
                 }
                 PlayerClearanceSpacer()
             }
             .padding(.top, Theme.Spacing.component)
         }
-        .loadingCrossfade(playlists.isEmpty && mode.loadingProviders.contains(provider))
+        .loadingCrossfade(playlists.isEmpty && isLoading)
         .navigationTitle(provider.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            if provider.supports(.playlistCreation), mode.userID(of: provider) != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        newPlaylistName = ""
+                        isCreating = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("新建歌单")
+                }
+            }
+            if orderedEntries.count > 1 {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        isReordering = true
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("调整歌单顺序")
+                }
+            }
+        }
+        .alert("新建歌单", isPresented: $isCreating) {
+            TextField("歌单名称", text: $newPlaylistName)
+            Button("创建") { createPlaylist() }
+            Button("取消", role: .cancel) { newPlaylistName = "" }
+        } message: {
+            Text(provider.name)
+        }
+        .alert("重命名歌单", isPresented: Binding(get: { renaming != nil },
+                                                  set: { if !$0 { renaming = nil } })) {
+            TextField("歌单名称", text: $renameText)
+            Button("保存") { if let entry = renaming { rename(entry) } }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog(removing.map { $0.playlist.name } ?? "",
+                            isPresented: Binding(get: { removing != nil },
+                                                 set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible,
+                            presenting: removing) { entry in
+            Button(mode.isCreated(entry.playlist, on: provider) ? "删除歌单" : "取消收藏",
+                   role: .destructive) { remove(entry) }
+            Button("取消", role: .cancel) {}
+        } message: { entry in
+            let action = mode.isCreated(entry.playlist, on: provider) ? "将从\(provider.name)账号中删除"
+                                                                      : "将从\(provider.name)的收藏中移除"
+            Text("「\(entry.playlist.name)」\(action)。")
+        }
+        .sheet(isPresented: $isReordering) {
+            LibraryPlaylistOrderSheet(entries: orderedEntries, showsPlatform: false) { ordered in
+                let entryIDs = Set(orderedEntries.map(\.id))
+                let otherPlatformIDs = LibraryPlaylistOrder.decode(storedOrder).filter { !entryIDs.contains($0) }
+                storedOrder = LibraryPlaylistOrder.encode((ordered?.map(\.id) ?? []) + otherPlatformIDs)
+            }
+        }
+        .panelRefresh(key: "platform-playlists:\(provider.rawValue):\(mode.userID(of: provider) ?? "")") { force in
+            await refreshProvider(force: force)
+        }
+        .task(id: "\(provider.rawValue):\(mode.userID(of: provider) ?? "")") {
+            await refreshProvider(force: false)
+        }
+    }
+
+    @ViewBuilder
+    private func playlistMenu(_ entry: LibraryPlaylistEntry) -> some View {
+        Button {
+            CoverFlowPlayback.shared.play(.playlist(entry.playlist.id, name: entry.playlist.name))
+        } label: {
+            Label("播放", systemImage: "play")
+        }
+        Button {
+            openDestination(.playlist(entry.playlist.id))
+        } label: {
+            Label("打开歌单", systemImage: "music.note.list")
+        }
+        let isOwn = mode.isCreated(entry.playlist, on: provider)
+        let isLiked = entry.playlist.isLikedSongsList
+            || (provider == account.provider && entry.playlist.id == account.likedSongsPlaylist?.id)
+        if isOwn && !isLiked && provider.supportsPlaylistRename {
+            Button {
+                renameText = entry.playlist.name
+                renaming = entry
+            } label: {
+                Label("重命名", systemImage: "pencil")
+            }
+        }
+        if isOwn && !isLiked && provider.supports(.playlistDeletion) {
+            Button(role: .destructive) {
+                removing = entry
+            } label: {
+                Label("删除歌单", systemImage: "trash")
+            }
+        } else if !isOwn && provider.supports(.playlistSubscriptions) {
+            Button(role: .destructive) {
+                removing = entry
+            } label: {
+                Label("取消收藏", systemImage: "star.slash")
+            }
+        }
+    }
+
+    private func createPlaylist() {
+        let name = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        newPlaylistName = ""
+        guard !name.isEmpty else { return }
+        Task {
+            do {
+                try await MusicProviderContext.scope(provider) {
+                    try await MusicLibrary.createPlaylist(name: name, isPrivate: false)
+                }
+                ToastCenter.shared.show(String(localized: "歌单已创建"))
+                await refreshProvider(force: true)
+            } catch is CancellationError {
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
+    }
+
+    private func rename(_ entry: LibraryPlaylistEntry) {
+        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        renaming = nil
+        guard !name.isEmpty, name != entry.playlist.name else { return }
+        Task {
+            do {
+                _ = try await MusicProviderContext.scope(provider) {
+                    try await PlatformCatalogStore.shared.renamePlaylist(id: entry.playlist.id, name: name)
+                }
+                ToastCenter.shared.show(String(localized: "歌单已重命名"))
+                await refreshProvider(force: true)
+            } catch is CancellationError {
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
+    }
+
+    private func remove(_ entry: LibraryPlaylistEntry) {
+        let deleting = mode.isCreated(entry.playlist, on: provider)
+        Task {
+            do {
+                try await MusicProviderContext.scope(provider) {
+                    if deleting {
+                        try await MusicLibrary.deletePlaylist(id: entry.playlist.id)
+                    } else {
+                        try await MusicLibrary.subscribePlaylist(id: entry.playlist.id, subscribe: false)
+                    }
+                }
+                ToastCenter.shared.show(deleting ? String(localized: "歌单已删除") : String(localized: "已取消收藏"))
+                await refreshProvider(force: true)
+            } catch is CancellationError {
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
+    }
+
+    private func refreshProvider(force: Bool) async {
+        guard mode.userID(of: provider) != nil else { return }
+        if provider == account.provider {
+            await account.refreshLibrary(force: force || account.userPlaylists.isEmpty)
+        } else {
+            await mode.refresh(force: force)
+        }
     }
 }
 
@@ -274,6 +446,8 @@ struct AggregateLibrarySections: View {
     var sectionSpacing: CGFloat = Theme.Spacing.control
     /// The enclosing List already insets its section contents.
     var insetsHeaders = true
+    // CUSTOM: coda02-port — the iOS library root lists platform names; each name opens its playlist page.
+    var platformNamesOnly = false
     @AppStorage(LibraryPlaylistOrder.storageKey) private var storedOrder = ""
     @AppStorage(LibraryPlaylistLayout.storageKey) private var layout = LibraryPlaylistLayout.merged
     @State private var isReordering = false
@@ -298,11 +472,52 @@ struct AggregateLibrarySections: View {
                     recentCollections.refreshCoversIfNeeded()
                 }
         }
+        #if os(iOS)
+        if platformNamesOnly {
+            platformNamesIndex
+        } else {
+            playlistSection
+        }
+        if (platformNamesOnly || layout == .merged) && account.isLoggedIn(on: .netease) {
+            NeteasePodcastLibraryShelf(inset: inset)
+        }
+        #else
         playlistSection
         if layout == .merged && account.isLoggedIn(on: .netease) {
             NeteasePodcastLibraryShelf(inset: inset)
         }
+        #endif
         if !collections.albums.isEmpty { albumSection }
+    }
+
+    private var platformNamesIndex: some View {
+        VStack(spacing: 0) {
+            ForEach(mode.providers) { provider in
+                NavigationLink(value: Destination.platformPlaylists(provider)) {
+                    HStack {
+                        Text(provider.name)
+                            .font(Theme.Typography.sectionTitle.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("library-platform-\(provider.rawValue)")
+
+                if provider != mode.providers.last {
+                    Divider()
+                        .padding(.leading, inset)
+                }
+            }
+        }
+        .padding(.horizontal, inset)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library-platform-index")
     }
 
     private var recentCollectionsSection: some View {

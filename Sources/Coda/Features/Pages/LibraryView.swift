@@ -94,7 +94,8 @@ struct LibraryView: View {
                     .padding(.horizontal, phoneLayout.contentInset)
                 LocalFavoritesLibrarySection()
                     .padding(.horizontal, phoneLayout.contentInset)
-                if !aggregate.providers.isEmpty { AggregateLibrarySections() }
+                // CUSTOM: coda02-port — show platform names here; the existing platform playlist route owns the covers.
+                if !aggregate.providers.isEmpty { AggregateLibrarySections(platformNamesOnly: true) }
                 PlayerClearanceSpacer()
             }
             .appTabRootTitleLift()

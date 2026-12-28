@@ -23,7 +23,7 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     private let dailyGate = PanelRefreshGate()
     private let radarGate = PanelRefreshGate()
     @Published private(set) var albums: [AlbumSummary] = []
-    // CUSTOM: coda02-port — expose per-provider artist loading for the Explore card shelf.
+    // CUSTOM: coda02-port — expose provider artist catalog state for the recommendation detail page.
     @Published private(set) var artists: [ArtistSummary] = []
     @Published private(set) var isLoadingCatalog = false
     @Published private(set) var didLoadCatalog = false
@@ -106,7 +106,7 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
             daily: Array(daily.prefix(40)),
             radars: Array(radars.prefix(12)),
             albums: albums.prefix(24).map(HomeSnapshotCache.CachedAlbum.init),
-            artists: artists.prefix(30).map(HomeSnapshotCache.CachedArtist.init),
+            artists: artists.prefix(100).map(HomeSnapshotCache.CachedArtist.init),
             discoveryPlaylists: disc.playlists,
             discoverySongs: disc.songs,
             savedAt: Date()
@@ -161,7 +161,8 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
         }
         let provider = provider
         async let newAlbums = provider.supports(.newAlbums) ? try? await MusicLibrary.newAlbums(limit: 30) : []
-        async let topArtists = provider.supports(.topArtists) ? try? await MusicLibrary.topArtists(limit: 60) : []
+        // CUSTOM: coda02-port — the dedicated artist page displays the provider's full supported recommendation batch.
+        async let topArtists = provider.supports(.topArtists) ? try? await MusicLibrary.topArtists(limit: 100) : []
         let (freshAlbums, freshArtists) = await (newAlbums, topArtists)
         guard catalogGate.accepts(ticket) else { return }
         // A failed half keeps its previous content and is asked again next time.
@@ -352,16 +353,6 @@ final class AggregateHomeModel: ObservableObject {
         sync()
         await withTaskGroup(of: Void.self) { group in
             for home in homes { group.addTask { await home.load(force: force) } }
-        }
-    }
-
-    // CUSTOM: coda02-port — Explore loads only the artist shelf data it renders.
-    func loadArtists(force: Bool) async {
-        sync()
-        await withTaskGroup(of: Void.self) { group in
-            for home in homes where home.provider.supports(.topArtists) {
-                group.addTask { await home.loadCatalog(force: force) }
-            }
         }
     }
 

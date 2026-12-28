@@ -542,7 +542,7 @@ struct SearchView: View {
                         .aboveHorizontalScroller()
                 }
                 #endif
-                if !mode.searchProviders.isEmpty { scopePicker }
+                if !searchableProviders.isEmpty { scopePicker }
                 SearchTabPicker(model: searchModel, selectedColor: searchAccentColor, tabs: searchableSearchTabs)
                 if suggestionsEnabled, MusicProviderContext.shared.current.supports(.searchSuggestions) {
                     keywordChips
@@ -552,11 +552,11 @@ struct SearchView: View {
                         .accessibilityHidden(searchKeywords.isEmpty)
                 }
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-                    let aggregating = !mode.searchProviders.isEmpty || session.scope != .all
+                    let aggregating = !searchableProviders.isEmpty || session.scope != .all
                     let model = session.model(aggregating: aggregating)
                     SearchResultsView(model: model, query: searchText,
                                       merged: aggregating && session.scope == .all ? session : nil,
-                                      providers: mode.searchProviders,
+                                      providers: searchableProviders,
                                       source: resultsSource(aggregating: aggregating))
                         .id(aggregating ? session.scope.title : "")
                         .contentCrossfade(on: session.scope)
@@ -622,72 +622,64 @@ struct SearchView: View {
         session.setQuery(keyword)
     }
 
+    // CUSTOM: coda02-port — use Coda-02's vertical history rows while retaining Coda-17's 30-entry synchronized store.
     private var searchHistorySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.control) {
             HStack {
-                Label("搜索历史", systemImage: "clock.arrow.circlepath")
-                    .font(Theme.Typography.secondary.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Text("搜索历史")
+                    .font(Theme.Typography.sectionTitle)
                 Spacer()
-                Button("清空") {
-                    withAnimation(AppAnimation.quick) { history.clearAll() }
+                if !history.entries.isEmpty {
+                    Button("清空") {
+                        withAnimation(AppAnimation.quick) { history.clearAll() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("clearSearchHistoryButton")
                 }
-                .buttonStyle(.plain)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("clearSearchHistoryButton")
             }
-            .padding(.horizontal, Theme.Layout.contentInset)
 
             if history.entries.isEmpty {
                 Text("搜索后会在这里保留最近的记录")
                     .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-                    .padding(.horizontal, Theme.Layout.contentInset)
             } else {
-                ScenePreservingScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(history.entries) { entry in
-                            HStack(spacing: 4) {
-                                Button {
-                                    applyKeyword(entry.query)
-                                } label: {
-                                    Text(entry.query)
-                                        .font(Theme.Typography.secondary)
-                                        .lineLimit(1)
-                                        .padding(.leading, 12)
-                                        .padding(.vertical, 7)
-                                }
-                                .buttonStyle(.plain)
+                ForEach(history.entries) { entry in
+                    HStack {
+                        Button {
+                            applyKeyword(entry.query)
+                        } label: {
+                            Label(entry.query, systemImage: "clock")
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
 
-                                Button {
-                                    withAnimation(AppAnimation.quick) { history.remove(entry.query) }
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 24, height: 28)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.trailing, 4)
-                                .accessibilityLabel("删除历史 \(entry.query)")
-                            }
-                            .background(.primary.opacity(0.06), in: Capsule())
-                            .contextMenu {
-                                Button(role: .destructive) {
-                                    history.remove(entry.query)
-                                } label: {
-                                    Label("删除此记录", systemImage: "trash")
-                                }
-                            }
+                        Button {
+                            withAnimation(AppAnimation.quick) { history.remove(entry.query) }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("删除搜索记录")
+                    }
+                    .frame(minHeight: 40)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            history.remove(entry.query)
+                        } label: {
+                            Label("删除此记录", systemImage: "trash")
                         }
                     }
-                    .padding(.horizontal, Theme.Layout.contentInset)
                 }
             }
         }
+        .padding(.horizontal, Theme.Layout.contentInset)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("searchHistorySection")
     }
@@ -699,7 +691,7 @@ struct SearchView: View {
                                  color: Theme.accent, systemImage: "magnifyingglass") {
                     session.scope = .all
                 }
-                ForEach(mode.searchProviders) { provider in
+                ForEach(searchableProviders) { provider in
                     SearchOptionChip(title: provider.shortName,
                                      selected: session.scope == .platform(provider),
                                      color: provider.palette.first ?? Theme.accent) {
@@ -717,26 +709,31 @@ struct SearchView: View {
         if case .platform(let provider) = session.scope {
             providers = [provider]
         } else {
-            providers = mode.searchProviders.isEmpty
+            providers = searchableProviders.isEmpty
                 ? [MusicProviderContext.shared.current]
-                : mode.searchProviders
+                : searchableProviders
         }
         return SearchViewModel.Tab.allCases.filter { tab in
             tab == .all || providers.contains { SearchViewModel.supports(tab, provider: $0) }
         }
     }
 
+    // CUSTOM: coda02-port — only show installed providers that can actually search songs.
+    private var searchableProviders: [MusicProvider] {
+        mode.searchProviders.filter { $0.supports(.searchSongs) }
+    }
+
     private var searchAccentColor: Color {
         if case .platform(let provider) = session.scope {
             return provider.palette.first ?? Theme.accent
         }
-        return mode.searchProviders.isEmpty
+        return searchableProviders.isEmpty
             ? (MusicProviderContext.shared.current.palette.first ?? Theme.accent)
             : Theme.accent
     }
 
     private var searchModel: SearchViewModel {
-        session.model(aggregating: !mode.searchProviders.isEmpty || session.scope != .all)
+        session.model(aggregating: !searchableProviders.isEmpty || session.scope != .all)
     }
 }
 
@@ -831,7 +828,7 @@ struct SearchKindView: View {
                 SearchResultsView(model: session.model(aggregating: route.source != .current),
                                   query: route.query,
                                   merged: route.source == .merged ? session : nil,
-                                  providers: mode.searchProviders,
+                                  providers: mode.searchProviders.filter { $0.supports(.searchSongs) },
                                   source: route.source)
                 PlayerClearanceSpacer()
             }

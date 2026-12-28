@@ -891,6 +891,8 @@ public struct IOSMainWindow: View {
     @State private var pendingPlayerDestination: (() -> Void)?
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
+    // CUSTOM: coda02-port — pause per-card cloud animations in tabs that are off screen.
+    @State private var tabVisibility = Dictionary(uniqueKeysWithValues: IOSTab.allCases.map { ($0, TabVisibility()) })
     @Namespace private var nowPlayingTransition
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -1514,6 +1516,8 @@ public struct IOSMainWindow: View {
         _ tab: IOSTab,
         @ViewBuilder _ content: () -> Content
     ) -> some View {
+        let isVisible = selectedTab == tab || leavingTab == tab
+        let isContentVisible = isVisible && !(tab == selectedTab && isCoverFlowUp)
         NavigationStack(path: binding(for: tab)) {
             content()
                 .appDestinations()
@@ -1521,6 +1525,10 @@ public struct IOSMainWindow: View {
         .modifier(CustomBackgroundNavBarModifier())
         // The title bar goes too; `landscapeBackButton` stands in for its back button.
         .environment(\.phoneLandscapeChrome, isPhoneLandscape)
+        // CUSTOM: coda02-port — keep Coda-17's renderer paused outside the active tab.
+        .environment(\.tabVisibility, tabVisibility[tab])
+        .onAppear { tabVisibility[tab]?.set(isContentVisible) }
+        .onChange(of: isContentVisible) { tabVisibility[tab]?.set($0) }
     }
 
     /// Every tab stays mounted. The shown one sits in place and the others wait off to

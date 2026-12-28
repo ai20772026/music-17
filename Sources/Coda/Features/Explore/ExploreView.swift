@@ -3,7 +3,6 @@ import SwiftUI
 // CUSTOM: coda02-port — five-tab Explore cards use provider capabilities and Coda-17 routes, including installed script providers.
 struct ExploreView: View {
     @ObservedObject private var aggregate = AggregateMode.shared
-    @ObservedObject private var homeModel = AggregateHomeModel.shared
     private var phoneLayout = PhonePageLayout()
 
     private var providers: [MusicProvider] { aggregate.browsingProviders }
@@ -25,9 +24,6 @@ struct ExploreView: View {
                 PlayerClearanceSpacer()
             }
             .padding(.horizontal, phoneLayout.contentInset)
-        }
-        .task(id: providers.map(\.rawValue).joined(separator: "|")) {
-            await homeModel.loadArtists(force: false)
         }
     }
 
@@ -57,9 +53,6 @@ struct ExploreView: View {
                     browseCard("排行榜", icon: "chart.bar", destination: .providerToplists(provider))
                 }
             }
-            if provider.supports(.topArtists) {
-                recommendedArtists(provider)
-            }
         }
         .padding(Theme.Spacing.component)
         .foregroundStyle(.white)
@@ -74,49 +67,6 @@ struct ExploreView: View {
                 .strokeBorder(.white.opacity(0.24), lineWidth: 0.5)
         }
         .accessibilityIdentifier("explore-provider-\(provider.rawValue)")
-    }
-
-    @ViewBuilder
-    private func recommendedArtists(_ provider: MusicProvider) -> some View {
-        let home = homeModel.home(of: provider)
-        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-            HStack {
-                Text("推荐歌手").font(Theme.Typography.secondary.weight(.semibold))
-                Spacer()
-                NavigationLink(value: Destination.aggregate(.artists(provider))) {
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("查看\(provider.name)推荐歌手")
-            }
-            if let home {
-                if !home.artists.isEmpty {
-                    ProfileDetailCoverShelf(itemCount: home.artists.count,
-                                            resetKey: home.artists.first?.id,
-                                            artistCards: true) { visibleCount in
-                        ForEach(home.artists.prefix(visibleCount)) { artist in
-                            NavigationLink(value: Destination.artist(artist.id)) {
-                                ProfileDetailArtistCardBody(artist: artist, titleFont: Theme.Typography.caption)
-                            }
-                            .buttonStyle(.interactiveCard)
-                        }
-                    }
-                    .compatScrollClipDisabled()
-                } else if home.isLoadingCatalog || !home.didLoadCatalog {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 88)
-                } else if let error = home.catalogError {
-                    Text(error).font(Theme.Typography.caption)
-                    Button("重试") { Task { await home.loadCatalog(force: true) } }
-                        .font(Theme.Typography.caption.weight(.medium))
-                } else {
-                    Text("暂无推荐歌手").font(Theme.Typography.caption)
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 88)
-            }
-        }
-        .padding(.top, Theme.Spacing.small)
-        .accessibilityIdentifier("explore-recommended-artists-\(provider.rawValue)")
     }
 
     private func browseCard(_ title: LocalizedStringKey, icon: String, destination: Destination) -> some View {

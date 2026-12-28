@@ -1,4 +1,4 @@
-# CUSTOM: coda02-port — iOS-only unsigned IPA build and rolling GitHub Release; leaves the macOS release workflow unchanged.
+# CUSTOM: coda02-port — iOS-only unsigned IPA builds publish versioned Releases and retain history; macOS release workflow stays unchanged.
 name: iOS unsigned IPA
 
 on:
@@ -49,7 +49,7 @@ jobs:
       - name: Package and verify unsigned IPA
         run: |
           APP="$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphoneos/CodaIOS.app"
-          IPA="$GITHUB_WORKSPACE/dist/CodaIOS-unsigned.ipa"
+          IPA="$GITHUB_WORKSPACE/dist/CodaIOS-v${VERSION}-build${BUILD_NUMBER}-unsigned.ipa"
           test -d "$APP"
           test -f "$APP/Info.plist"
           MINIMUM_IOS_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")
@@ -62,11 +62,13 @@ jobs:
           /usr/bin/unzip -tq "$IPA"
           /usr/bin/unzip -Z1 "$IPA" | grep -Fxq 'Payload/CodaIOS.app/Info.plist'
 
-      - name: Create or update rolling iOS Release
+      - name: Create or update versioned iOS Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="ios-unsigned-latest"
+          TAG="ios-v${VERSION}-build${BUILD_NUMBER}"
+          ASSET="dist/CodaIOS-v${VERSION}-build${BUILD_NUMBER}-unsigned.ipa"
+          TITLE="Coda iOS v${VERSION} (build ${BUILD_NUMBER}) - unsigned"
           NOTES="Automated unsigned iOS IPA build.
 
           Version: $VERSION
@@ -74,11 +76,12 @@ jobs:
           Commit: $GITHUB_SHA
           Signing: disabled"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/CodaIOS-unsigned.ipa --clobber
-            gh release edit "$TAG" --title "Coda iOS unsigned IPA" --notes "$NOTES"
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
-            gh release create "$TAG" dist/CodaIOS-unsigned.ipa \
-              --title "Coda iOS unsigned IPA" \
+            gh release create "$TAG" "$ASSET" \
+              --title "$TITLE" \
               --notes "$NOTES" \
-              --target "$GITHUB_SHA"
+              --target "$GITHUB_SHA" \
+              --latest
           fi

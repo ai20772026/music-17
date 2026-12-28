@@ -39,6 +39,7 @@ extension IOSTab {
         ]
         #if os(iOS)
         items.append(.init(tab: .explore, title: "探索", icon: "safari"))
+        items.append(.init(tab: .search, title: "搜索", icon: "magnifyingglass"))
         #else
         items.append(.init(tab: .search, title: "探索", icon: "safari"))
         #endif
