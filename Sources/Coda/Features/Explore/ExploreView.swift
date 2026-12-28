@@ -33,14 +33,17 @@ struct ExploreView: View {
 
     private func providerSection(_ provider: MusicProvider) -> some View {
         let playlistSlots = provider.homeDiscoverySlots.filter {
-            !$0.showsSongRows && $0 != .radios
+            !provider.showsSongRows($0) && $0 != .radios
         }
         let recommendationTitle = playlistSlots.first.map {
             LocalizedStringKey(provider.homeTitle(for: $0))
         } ?? LocalizedStringKey("推荐歌单")
-        let recommendationDestination: Destination = playlistSlots.first.map {
-            .aggregate(.discovery(provider, $0))
-        } ?? .platformPlaylists(provider)
+        let recommendationDestination: Destination
+        if let slot = playlistSlots.first {
+            recommendationDestination = .aggregate(AggregatePage.discovery(provider, slot))
+        } else {
+            recommendationDestination = .platformPlaylists(provider)
+        }
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.control) {
             Text(provider.name)

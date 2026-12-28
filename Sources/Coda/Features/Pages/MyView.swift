@@ -546,7 +546,7 @@ private struct LocalProfileEditor: View {
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let rect = CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height)
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
-            .image { image.draw(in: rect) }
+            .image { _ in image.draw(in: rect) }
             .jpegData(compressionQuality: 0.82)
     }
 
@@ -558,7 +558,7 @@ private struct LocalProfileEditor: View {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format)
-            .image { image.draw(in: CGRect(origin: .zero, size: size)) }
+            .image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
             .jpegData(compressionQuality: 0.88)
     }
     #endif

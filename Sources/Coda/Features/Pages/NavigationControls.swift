@@ -32,7 +32,7 @@ struct NavigationControls: View {
                 }
                 Button("恢复默认顺序") { order = NavigationPreferences.standard }
             }
-            Text("适用于 iPhone 和 Mac 紧凑窗口的三项标签栏。侧边栏、横屏快捷入口和固定式胶囊保留原布局。")
+            Text("iOS 使用固定的五项标签；Mac 紧凑窗口保留三项标签顺序设置。侧边栏、横屏快捷入口和固定式胶囊保留原布局。")
                 .font(.caption).foregroundStyle(.secondary)
         }
         if item == .reading {
@@ -87,7 +87,12 @@ extension IOSTab {
     var navigationTitle: String {
         switch self {
         case .home: "推荐"
-        case .search: "探索"
+        #if os(iOS)
+        // CUSTOM: coda02-port — expose localized names for the iOS-only Explore and My tabs.
+        case .explore: "探索"
+        case .my: "我的"
+        #endif
+        case .search: "搜索"
         case .library: "音乐库"
         }
     }

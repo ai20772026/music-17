@@ -104,7 +104,7 @@ struct LXMCTrackReference {
         default:
             guard let provider = pluginProvider(for: rawSource),
                   let idString else { return nil }
-            var data = PluginData(metadata.mapValues { JSONValue.from($0) })
+            var data: PluginData = metadata.mapValues { JSONValue.from($0) }
             data[PluginData.handleKey] = .string(idString)
             return ProviderSong(id: numericID, name: title, artists: artists, album: album,
                                 coverURL: cover, duration: seconds, reference: .plugin(provider, data))

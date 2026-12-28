@@ -74,6 +74,11 @@ struct AppleMusicCollapsibleTabBar: View {
     private var leadingSelection: LeadingKind? {
         switch selectedTab {
         case .home: return .home
+        #if os(iOS)
+        // CUSTOM: coda02-port — retain exhaustive handling for the expanded iOS tab set; this legacy bar is not the active five-tab bar.
+        case .explore: return .explore
+        case .my: return nil
+        #endif
         case .search:
             return (prefs.appleMusicBarShowSearchTab && activeLeadingKind == .search) ? .search : .explore
         case .library: return nil
@@ -83,6 +88,10 @@ struct AppleMusicCollapsibleTabBar: View {
     private var collapsedLeadingIcon: String {
         switch selectedTab {
         case .home: return "house.fill"
+        #if os(iOS)
+        case .explore: return "safari.fill"
+        case .my: return "person.crop.circle"
+        #endif
         case .search: return activeLeadingKind == .search ? "magnifyingglass" : "safari.fill"
         case .library: return activeLeadingKind.icon
         }
@@ -414,7 +423,11 @@ struct AppleMusicCollapsibleTabBar: View {
         case .home:
             if selectedTab == .home { onReselect(.home) } else { selectedTab = .home }
         case .explore:
+            #if os(iOS)
+            if selectedTab == .explore { onReselect(.explore) } else { selectedTab = .explore }
+            #else
             if selectedTab == .search { onReselect(.search) } else { selectedTab = .search }
+            #endif
         case .search:
             selectedTab = .search
             onOpenSearch()
